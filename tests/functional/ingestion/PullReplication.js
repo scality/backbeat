@@ -27,6 +27,7 @@ describe('MongoQueueProcessor in dr mode against mongodb', function drMongo() {
     let mongoClient;
     let bucket;
     let bucketId = 0;
+    let gcEntries;
 
     before(async () => {
         mqp = new MongoQueueProcessor(
@@ -42,6 +43,7 @@ describe('MongoQueueProcessor in dr mode against mongodb', function drMongo() {
             {},
         );
         mqp._mProducer = { publishMetrics: () => {}, close: () => {} };
+        mqp._gcProducer = { publishActionEntry: entry => gcEntries.push(entry) };
         mqp._bootstrapList = [];
         mongoClient = mqp._mongoClient;
         await promisify(mongoClient.setup.bind(mongoClient))();
@@ -53,6 +55,7 @@ describe('MongoQueueProcessor in dr mode against mongodb', function drMongo() {
     });
 
     beforeEach(async () => {
+        gcEntries = [];
         bucketId += 1;
         bucket = `pull-replication-bucket-${bucketId}`;
         const bucketInfo = new BucketInfo(
@@ -208,6 +211,13 @@ describe('MongoQueueProcessor in dr mode against mongodb', function drMongo() {
             await replicateDelete(latestVersionId);
 
             assert.strictEqual((await getObject()).versionId, oldVersionId);
+            // the data pulled for the deleted version is reclaimed
+            assert.strictEqual(gcEntries.length, 1);
+            assert.strictEqual(gcEntries[0].getContextAttribute('versionId'), VersionID.encode(latestVersionId));
+            assert.deepStrictEqual(
+                gcEntries[0].getAttribute('target.locations'),
+                hotObject(latestVersionId, LOCATION).location,
+            );
         });
     });
 });

@@ -4,6 +4,7 @@ const sinon = require('sinon');
 const MongoQueueProcessor = require('../../../extensions/mongoProcessor/MongoQueueProcessor');
 const ObjectQueueEntry = require('../../../lib/models/ObjectQueueEntry');
 const BackbeatConsumer = require('../../../lib/BackbeatConsumer');
+const GarbageCollectorProducer = require('../../../extensions/gc/GarbageCollectorProducer');
 const MetricsProducer = require('../../../lib/MetricsProducer');
 const Config = require('../../../lib/Config');
 
@@ -274,10 +275,11 @@ describe('MongoQueueProcessor.start', () => {
 
     function startProcessor(kafkaConfig = { hosts: 'localhost:9092' }) {
         sinon.stub(BackbeatConsumer.prototype, '_init');
+        sinon.stub(GarbageCollectorProducer.prototype, 'setupProducer').yields();
         sinon.stub(Config, 'getBootstrapList').returns([]);
 
         const proc = _makeProcessor([]);
-        proc.logger = { info: () => {}, error: () => {}, fatal: () => {} };
+        proc.logger = { info: () => {}, warn: () => {}, error: () => {}, fatal: () => {} };
         proc.kafkaConfig = kafkaConfig;
         proc.mongoProcessorConfig = {
             topic: 'backbeat-ingestion',
@@ -311,6 +313,46 @@ describe('MongoQueueProcessor.start', () => {
             assert.deepStrictEqual(proc._consumer._consumerParams, { 'security.protocol': 'ssl' });
             done();
         });
+    });
+
+    it('sets up the garbage collector producer', done => {
+        const proc = startProcessor();
+
+        setImmediate(() => {
+            sinon.assert.calledOnce(GarbageCollectorProducer.prototype.setupProducer);
+            assert.ok(proc._gcProducer instanceof GarbageCollectorProducer);
+            done();
+        });
+    });
+
+    it('does not set up the garbage collector producer without gc config', done => {
+        sinon.stub(Config, 'extensions').value({ ...Config.extensions, gc: undefined });
+        const proc = startProcessor();
+
+        setImmediate(() => {
+            sinon.assert.notCalled(GarbageCollectorProducer.prototype.setupProducer);
+            assert.strictEqual(proc._gcProducer, undefined);
+            assert.ok(proc._consumer);
+            done();
+        });
+    });
+});
+
+describe('MongoQueueProcessor._reclaimObjectData', () => {
+    it('skips reclaiming when there is no garbage collector producer', () => {
+        const proc = _makeProcessor([]);
+        const log = { warn: sinon.spy() };
+        const bucketInfo = {
+            isIngestionBucket: () => false,
+            getLocationConstraint: () => 'us-east-1',
+        };
+        const objMD = {
+            location: [{ key: 'k', dataStoreName: 'us-east-1' }],
+            dataStoreName: 'us-east-1',
+        };
+
+        assert.doesNotThrow(() => proc._reclaimObjectData(log, _makeEntry(), bucketInfo, objMD, 'vid'));
+        sinon.assert.calledOnce(log.warn);
     });
 });
 

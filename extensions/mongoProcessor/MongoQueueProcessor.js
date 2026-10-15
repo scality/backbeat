@@ -1,15 +1,18 @@
 'use strict';
 
 const async = require('async');
+const { isDeepStrictEqual } = require('util');
 
 const Logger = require('werelogs').Logger;
 const errors = require('@scality/arsenal').errors;
 const { replicationBackends } = require('@scality/arsenal').constants;
 const MongoClient = require('@scality/arsenal').storage.metadata.mongoclient.MongoClientInterface;
 const { ObjectMD, ReplicationConfiguration } = require('@scality/arsenal').models;
+const { VersionID } = require('@scality/arsenal').versioning;
 
 const Config = require('../../lib/Config');
 const BackbeatConsumer = require('../../lib/BackbeatConsumer');
+const ActionQueueEntry = require('../../lib/models/ActionQueueEntry');
 const QueueEntry = require('../../lib/models/QueueEntry');
 const DeleteOpQueueEntry = require('../../lib/models/DeleteOpQueueEntry');
 const ObjectQueueEntry = require('../../lib/models/ObjectQueueEntry');
@@ -18,6 +21,7 @@ const { metricsExtension, metricsTypeCompleted, metricsTypePendingOnly } = requi
 const { metadataPolicies, defaultMode } = require('./metadataPolicy');
 const BucketMemState = require('./utils/BucketMemState');
 const MongoProcessorMetrics = require('./MongoProcessorMetrics');
+const GarbageCollectorProducer = require('../gc/GarbageCollectorProducer');
 const locationsConfig = require('../../conf/locationConfig.json') || {};
 
 // batch metrics by location and send to kafka metrics topic every 5 seconds
@@ -68,6 +72,7 @@ class MongoQueueProcessor {
         this.mongoClientConfig = mongoClientConfig;
         this._mConfig = mConfig;
 
+        this._gcProducer = null;
         this._consumer = null;
         this._bootstrapList = null;
         this.logger = new Logger('Backbeat:Ingestion:MongoProcessor');
@@ -139,6 +144,14 @@ class MongoQueueProcessor {
                         }
                         return next(err);
                     }),
+                next => {
+                    if (!Config.extensions?.gc) {
+                        this.logger.warn('gc extension not configured, unreferenced data will not be reclaimed');
+                        return next();
+                    }
+                    this._gcProducer = new GarbageCollectorProducer();
+                    return this._gcProducer.setupProducer(next);
+                },
             ],
             error => {
                 if (error) {
@@ -355,7 +368,13 @@ class MongoQueueProcessor {
                         options.doesNotNeedOpogUpdate = true;
                     }
 
-                    return this._mongoClient.deleteObject(bucket, key, options, log, cb);
+                    return this._mongoClient.deleteObject(bucket, key, options, log, err => {
+                        if (err) {
+                            return cb(err);
+                        }
+                        this._reclaimObjectData(log, sourceEntry, bucketInfo, zenkoObjMd, versionId);
+                        return cb();
+                    });
                 },
             ],
             err => {
@@ -384,6 +403,67 @@ class MongoQueueProcessor {
                 return done();
             },
         );
+    }
+
+    /**
+     * Reclaim local data no longer referenced after a successful metadata write or delete.
+     * @param {Logger.newRequestLogger} log - request logger object
+     * @param {ObjectQueueEntry|DeleteOpQueueEntry} sourceEntry - queue entry
+     * @param {BucketInfo} bucketInfo - bucket info object
+     * @param {Object} objMD - metadata before the operation
+     * @param {string|null|undefined} versionId - version targeted by the operation
+     * @return {undefined}
+     */
+    _reclaimObjectData(log, sourceEntry, bucketInfo, objMD, versionId) {
+        // A master read can return a copy of the latest version, even if the master doesn't exist.
+        if (!objMD.location?.length || (!versionId && objMD.versionId)) {
+            return;
+        }
+
+        if (locationsConfig[objMD.dataStoreName]?.isCold || locationsConfig[objMD.dataStoreName]?.isCRR) {
+            return;
+        }
+
+        // the source deletes the data it ingested itself
+        if (bucketInfo.isIngestionBucket() && objMD.dataStoreName === bucketInfo.getLocationConstraint()) {
+            return;
+        }
+
+        const bucket = sourceEntry.getBucket();
+        const objectKey = sourceEntry.getObjectKey();
+
+        if (!this._gcProducer) {
+            log.warn('gc extension not configured, cannot reclaim object data', {
+                method: 'MongoQueueProcessor._reclaimObjectData',
+                bucket,
+                objectKey,
+                versionId,
+                locations: objMD.location,
+            });
+            return;
+        }
+
+        // The old metadata is gone; address the data by location, not by the current object.
+        const gcEntry = ActionQueueEntry.create('deleteData')
+            .addContext({
+                origin: 'mongoProcessor',
+                ruleType: 'transition',
+                reqId: log.getSerializedUids(),
+                bucketName: bucket,
+                objectKey,
+                versionId: versionId ? VersionID.encode(versionId) : undefined,
+                eTag: objMD['content-md5'],
+            })
+            .setAttribute('source', {
+                bucket,
+                objectKey,
+                storageClass: objMD.dataStoreName,
+            })
+            .setAttribute('serviceName', 'md-ingestion')
+            .setAttribute('target.owner', objMD['owner-id'])
+            .setAttribute('target.locations', objMD.location);
+
+        this._gcProducer.publishActionEntry(gcEntry);
     }
 
     /**
@@ -467,6 +547,9 @@ class MongoQueueProcessor {
                         location,
                     });
                     return done(err);
+                }
+                if (zenkoObjMd && !isDeepStrictEqual(zenkoObjMd.location, objVal.location)) {
+                    this._reclaimObjectData(log, sourceEntry, bucketInfo, zenkoObjMd, params.versionId);
                 }
                 this._produceMetricCompletionEntry(location);
                 log.end().info('object metadata put to mongo', {
