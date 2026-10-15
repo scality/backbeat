@@ -4,6 +4,7 @@ const sinon = require('sinon');
 const MongoQueueProcessor = require('../../../extensions/mongoProcessor/MongoQueueProcessor');
 const ObjectQueueEntry = require('../../../lib/models/ObjectQueueEntry');
 const BackbeatConsumer = require('../../../lib/BackbeatConsumer');
+const GarbageCollectorProducer = require('../../../extensions/gc/GarbageCollectorProducer');
 const MetricsProducer = require('../../../lib/MetricsProducer');
 const Config = require('../../../lib/Config');
 
@@ -274,6 +275,7 @@ describe('MongoQueueProcessor.start', () => {
 
     function startProcessor(kafkaConfig = { hosts: 'localhost:9092' }) {
         sinon.stub(BackbeatConsumer.prototype, '_init');
+        sinon.stub(GarbageCollectorProducer.prototype, 'setupProducer').yields();
         sinon.stub(Config, 'getBootstrapList').returns([]);
 
         const proc = _makeProcessor([]);
@@ -309,6 +311,16 @@ describe('MongoQueueProcessor.start', () => {
 
         setImmediate(() => {
             assert.deepStrictEqual(proc._consumer._consumerParams, { 'security.protocol': 'ssl' });
+            done();
+        });
+    });
+
+    it('sets up the garbage collector producer', done => {
+        const proc = startProcessor();
+
+        setImmediate(() => {
+            sinon.assert.calledOnce(GarbageCollectorProducer.prototype.setupProducer);
+            assert.ok(proc._gcProducer instanceof GarbageCollectorProducer);
             done();
         });
     });
