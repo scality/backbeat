@@ -19,6 +19,7 @@ const LogReader = require('../../../lib/queuePopulator/LogReader');
 const ShadowedMasterFilter = require('../../../lib/queuePopulator/ShadowedMasterFilter');
 const ListRecordStream = require('../../../lib/queuePopulator/KafkaLogConsumer/ListRecordStream');
 const MultipleBucketsPipelineFactory = require('../../../extensions/oplogPopulator/pipeline/MultipleBucketsPipelineFactory');
+const HashedPipelineFactory = require('../../../extensions/oplogPopulator/pipeline/HashedPipelineFactory');
 
 const logger = new Logger('test:shadowedMaster');
 
@@ -41,7 +42,13 @@ const QUIET_MS = 1500;
  * serialized like the connector does and fed to the reader.
  */
 class ObservedBucket {
-    constructor(mongo, bucket) {
+    /**
+     * @param {MongoClient} mongo - client
+     * @param {string} bucket - bucket name
+     * @param {Object[]} [pipeline] - connector pipeline, the per-bucket one
+     * without location stripping by default
+     */
+    constructor(mongo, bucket, pipeline = JSON.parse(new MultipleBucketsPipelineFactory(0).getPipeline([bucket]))) {
         this.bucket = bucket;
         this.entries = [];
         this._stream = new ListRecordStream(logger);
@@ -51,7 +58,6 @@ class ObservedBucket {
             extensions: [{ filter: entry => this.entries.push(entry) }],
             shadowedMasterFilter: new ShadowedMasterFilter(),
         });
-        const pipeline = JSON.parse(new MultipleBucketsPipelineFactory(0).getPipeline([bucket]));
         this._changeStream = mongo.db(DATABASE).collection(bucket).watch(pipeline);
         this._changeStream.on('change', event =>
             this._stream.write({
@@ -321,6 +327,26 @@ const version = (type = 'put', flags = {}) => ({
             // the master, turned into a placeholder with a version id of its own
             // and dropped as the placeholder of the null version just deleted
             assert.deepStrictEqual(await bucket.drain(), [version('delete', { isNull: true })]);
+        });
+
+        it('delete of a current null version copied into a version key, with location stripping', async () => {
+            // the hashed connector pipeline with location stripping, as deployed
+            await bucket.close();
+            const pipeline = JSON.parse(new HashedPipelineFactory(1).getPipeline({ nbConnectors: 1, index: 0 }));
+            bucket = new ObservedBucket(mongo, `${bucket.bucket}-stripped`, pipeline);
+            await bucket.create();
+            await bucket.drain();
+            await bucket.setVersioning('Suspended');
+            await bucket.put('obj');
+            await bucket.tag('obj', 'null', 'v1');
+            await bucket.drain();
+            await bucket.delete('obj', 'null');
+            // the stripping stage gives an empty value to the updates of
+            // single fields: the placeholder update yields an empty put. The
+            // deleted flag set on each key just before its delete is skipped,
+            // so the placeholder delete still follows the version key delete
+            assert.deepStrictEqual(await bucket.drain(), [master('put'), version('delete', { isNull: true })]);
+            assert.strictEqual(bucket.drained[0].value, '{}');
         });
 
         it('delete of a non-current null version then of the current version', async () => {

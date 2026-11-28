@@ -223,6 +223,67 @@ describe('ListRecordStream', () => {
         });
     });
 
+    describe('_isDeletedFlagUpdate', () => {
+        const flagUpdate = (updatedFields, removedFields = []) => ({
+            ...changeStreamDocumentUpdate,
+            updateDescription: { updatedFields, removedFields, truncatedArrays: [] },
+        });
+        [
+            { it: 'the deleted flag update', doc: flagUpdate({ 'value.deleted': true }), expected: true },
+            {
+                it: 'the deleted flag update with the empty value of location stripping',
+                doc: flagUpdate({ 'value.deleted': true, 'value': {} }),
+                expected: true,
+            },
+            { it: 'the flag reset to false', doc: flagUpdate({ 'value.deleted': false }), expected: false },
+            {
+                it: 'the placeholder update',
+                doc: flagUpdate({ 'value.isPHD': true, 'value.versionId': 'vid', 'value.deleted': false, 'value': {} }),
+                expected: false,
+            },
+            {
+                it: 'the flag set along another field',
+                doc: flagUpdate({ 'value.deleted': true, 'value.isPHD': true }),
+                expected: false,
+            },
+            {
+                it: 'the flag set along a non-empty value',
+                doc: flagUpdate({ 'value.deleted': true, 'value': { key: 'obj' } }),
+                expected: false,
+            },
+            {
+                it: 'the flag set along removed fields',
+                doc: flagUpdate({ 'value.deleted': true }, ['value.isPHD']),
+                expected: false,
+            },
+            {
+                it: 'the update carrying the deleted metadata',
+                doc: flagUpdate({ value: { key: 'obj', deleted: true } }),
+                expected: false,
+            },
+            {
+                it: 'an insert',
+                doc: { ...changeStreamDocument, updateDescription: { updatedFields: { 'value.deleted': true } } },
+                expected: false,
+            },
+        ].forEach(params => {
+            it(`should return ${params.expected} for ${params.it}`, () => {
+                assert.strictEqual(listRecordStream._isDeletedFlagUpdate(params.doc), params.expected);
+            });
+        });
+
+        it('should skip the deleted flag update', done => {
+            const flag = flagUpdate({ 'value.deleted': true, 'value': {} });
+            listRecordStream.write(getKafkaMessage(JSON.stringify(flag)));
+            listRecordStream.write(getKafkaMessage(JSON.stringify(changeStreamDocument)));
+            listRecordStream.once('data', data => {
+                assert.strictEqual(data.entries[0].type, 'put');
+                assert.strictEqual(data.entries[0].value, JSON.stringify({ field: 'value' }));
+                return done();
+            });
+        });
+    });
+
     describe('_getObjectMd', () => {
         [
             {
