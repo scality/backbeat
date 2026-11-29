@@ -49,9 +49,8 @@ jobs:
             MAJOR=$(echo "$LATEST_TAG" | cut -d. -f1)
             MINOR=$(echo "$LATEST_TAG" | cut -d. -f2)
             PATCH=$(echo "$LATEST_TAG" | cut -d. -f3)
-            COUNT=$(git rev-list --count "${LATEST_TAG}..HEAD")
-            # the count sorts dev builds; 'sha-' keeps the sha from parsing as a number
-            echo "TAG=${MAJOR}.${MINOR}.$((PATCH + 1))-dev.${COUNT}.sha-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+            # 'g' keeps the sha from parsing as a number
+            echo "TAG=${MAJOR}.${MINOR}.$((PATCH + 1))-dev.g${GITHUB_SHA::7}" >> "$GITHUB_ENV"
           fi
 
       - name: Docker metadata
