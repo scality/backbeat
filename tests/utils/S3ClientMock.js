@@ -19,9 +19,6 @@ class S3ClientMock {
                 },
             ],
         });
-        this.stubCommand('HeadObjectCommand', {
-            LastModified: new Date('2021-10-04T21:46:49.157Z'),
-        });
         this.stubCommand('ListMultipartUploadsCommand', {
             Uploads: [],
         });
