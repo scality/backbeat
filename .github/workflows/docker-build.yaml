@@ -57,6 +57,9 @@ jobs:
           .github/scripts/check_image_kerberos_support.sh ghcr.io/${{ github.repository }}:${{ env.TAG }}
           .github/scripts/check_image_kerberos_support.sh ghcr.io/${{ github.repository }}:${{ env.TAG }}-federation
 
+      - name: Check graceful shutdown in built image
+        run: .github/scripts/check_image_graceful_shutdown.sh ghcr.io/${{ github.repository }}:${{ env.TAG }}
+
       - name: Install Oras
         shell: bash
         run: |
