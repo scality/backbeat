@@ -13,7 +13,6 @@ const {
     ListObjectVersionsCommand,
     ListMultipartUploadsCommand,
     GetObjectTaggingCommand,
-    HeadObjectCommand,
     GetBucketVersioningCommand,
 } = require('@aws-sdk/client-s3');
 const { attachReqUids } = require('@scality/cloudserverclient');
@@ -852,7 +851,7 @@ class LifecycleTask extends BackbeatTask {
     /**
      * Check if entity (object or version) is eligible for expiration or transition based on its date.
      * This function was introduced to avoid having to go further into processing
-     * (call getObjectTagging, headObject...) if the entity was not eligible based on its date.
+     * (call getObjectTagging...) if the entity was not eligible based on its date.
      * @param {array} rules - array of bucket lifecycle rules
      * @param {object} entity - object or object version
      * NOTE: entity is not an in-progress MPU or a delete marker.
@@ -1572,55 +1571,30 @@ class LifecycleTask extends BackbeatTask {
      * @return {undefined}
      */
     _compareObject(bucketData, obj, rules, log, done) {
-        const params = {
-            Bucket: bucketData.target.bucket,
-            Key: obj.Key,
-        };
-        // Used by `IsLatest` version
-        if (obj.VersionId) {
-            params.VersionId = obj.VersionId;
+        // Expiration takes priority over Transition
+        if (rules.Expiration &&
+            this._checkAndApplyExpirationRule(bucketData, obj, rules, log)) {
+            return done();
         }
-        const command = new HeadObjectCommand(params);
-        attachReqUids(command, log.getSerializedUids());
-        return this.s3target.send(command)
-            .then(data => {
-                LifecycleMetrics.onS3Request(log, 'headObject', 'bucket', null);
-                const object = Object.assign({}, obj,
-                    { LastModified: data.LastModified });
+        if (rules.Transition) {
+            return this._applyTransitionRule({
+                owner: bucketData.target.owner,
+                accountId: bucketData.target.accountId,
+                bucket: bucketData.target.bucket,
+                objectKey: obj.Key,
+                eTag: obj.ETag,
+                lastModified: obj.LastModified,
+                site: rules.Transition.StorageClass,
+                transitionTime: this._lifecycleDateTime.getTransitionTimestamp(
+                    rules.Transition, obj.LastModified),
+            }, log, done);
+        }
 
-                // There is an order of importance in cases of conflicts
-                // Expiration and NoncurrentVersionExpiration should be priority
-                // AbortIncompleteMultipartUpload should run regardless since
-                // it's in its own category
-                if (rules.Expiration &&
-                    this._checkAndApplyExpirationRule(bucketData, object, rules, log)) {
-                    return done();
-                }
-                if (rules.Transition) {
-                    return this._applyTransitionRule({
-                        owner: bucketData.target.owner,
-                        accountId: bucketData.target.accountId,
-                        bucket: bucketData.target.bucket,
-                        objectKey: obj.Key,
-                        eTag: obj.ETag,
-                        lastModified: obj.LastModified,
-                        site: rules.Transition.StorageClass,
-                        transitionTime: this._lifecycleDateTime.getTransitionTimestamp(
-                            rules.Transition, object.LastModified),
-                    }, log, done);
-                }
-                return done();
-            })
-            .catch(err => {
-                LifecycleMetrics.onS3Request(log, 'headObject', 'bucket', err);
-                log.error('failed to get object', {
-                    method: 'LifecycleTask._compareObject',
-                    error: err,
-                    bucket: bucketData.target.bucket,
-                    objectKey: obj.Key,
-                });
-                return done(err);
-            });
+        log.debug('no action taken on object', {
+            bucket: bucketData.target.bucket,
+            key: obj.Key,
+        });
+        return done();
     }
 
     /**

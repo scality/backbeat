@@ -102,13 +102,6 @@ describe('Lifecycle Bucket Processor', function lifecycleBucketProcessor() {
             },
         },
         {
-            // S3 API call from inside the bucket processor's async queue
-            name: 'headObject',
-            failures: {
-                HeadObjectCommand: 2,
-            },
-        },
-        {
             // S3 API call from outside of the bucket processor's async queue,
             // invoked indirectly by the `BackbeatConsumer` instance before
             // dispatching to the async queue

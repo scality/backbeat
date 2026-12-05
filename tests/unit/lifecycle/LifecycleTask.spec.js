@@ -2086,6 +2086,68 @@ describe('lifecycle task helper methods', () => {
         });
     });
 
+    describe('_compareRulesToList on non-versioned bucket', () => {
+        const bucketData = {
+            target: {
+                owner: 'test-user',
+                bucket: 'test-bucket',
+                accountId: 'test-account',
+            },
+            details: {},
+        };
+        const lastModified = new Date(Date.now() - 10 * DAY).toISOString();
+        const contents = [
+            { ...OBJECT, Key: 'logs/obj1', LastModified: lastModified },
+            { ...OBJECT, Key: 'data/obj2', LastModified: lastModified },
+        ];
+
+        let lct2;
+        let entries;
+
+        beforeEach(() => {
+            lct2 = new LifecycleTask(lp);
+            lct2.s3target = { send: sinon.stub().rejects(new Error('unexpected S3 request')) };
+            entries = [];
+            sinon.stub(lct2, '_sendObjectAction').callsFake((entry, cb) => {
+                entries.push(entry);
+                cb();
+            });
+        });
+
+        it('should expire objects matching the rule without any S3 request', done => {
+            const rules = [{
+                ID: 'expire-logs',
+                Status: 'Enabled',
+                Filter: { Prefix: 'logs/' },
+                Expiration: { Days: 1 },
+            }];
+            lct2._compareRulesToList(bucketData, rules, contents, fakeLogger, 'Disabled', err => {
+                assert.ifError(err);
+                assert(lct2.s3target.send.notCalled);
+                assert.strictEqual(entries.length, 1);
+                assert.strictEqual(entries[0].getActionType(), 'deleteObject');
+                assert.strictEqual(entries[0].getAttribute('target.key'), 'logs/obj1');
+                assert.strictEqual(entries[0].getAttribute('details.lastModified'), lastModified);
+                done();
+            });
+        });
+
+        it('should not send any S3 request when no rule applies', done => {
+            const rules = [{
+                ID: 'expire-tmp',
+                Status: 'Enabled',
+                Filter: { Prefix: 'tmp/' },
+                Expiration: { Days: 1 },
+            }];
+            lct2._compareRulesToList(bucketData, rules, contents, fakeLogger, 'Disabled', err => {
+                assert.ifError(err);
+                assert(lct2.s3target.send.notCalled);
+                assert.strictEqual(entries.length, 0);
+                done();
+            });
+        });
+    });
+
     describe('_retryEntry', () => {
         it('should not retry on success', done => {
             const lct = new LifecycleTask(lp);
