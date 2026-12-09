@@ -2178,6 +2178,68 @@ describe('lifecycle task helper methods', () => {
         });
     });
 
+    describe('_compareRulesToList on non-versioned bucket', () => {
+        const bucketData = {
+            target: {
+                owner: 'test-user',
+                bucket: 'test-bucket',
+                accountId: 'test-account',
+            },
+            details: {},
+        };
+        const lastModified = new Date(Date.now() - 10 * DAY).toISOString();
+        const contents = [
+            { ...OBJECT, Key: 'logs/obj1', LastModified: lastModified },
+            { ...OBJECT, Key: 'data/obj2', LastModified: lastModified },
+        ];
+
+        let lct2;
+        let entries;
+
+        beforeEach(() => {
+            lct2 = new LifecycleTask(lp);
+            lct2.s3target = { send: sinon.stub().rejects(new Error('unexpected S3 request')) };
+            entries = [];
+            sinon.stub(lct2, '_sendObjectAction').callsFake((entry, cb) => {
+                entries.push(entry);
+                cb();
+            });
+        });
+
+        it('should expire objects matching the rule without any S3 request', done => {
+            const rules = [{
+                ID: 'expire-logs',
+                Status: 'Enabled',
+                Filter: { Prefix: 'logs/' },
+                Expiration: { Days: 1 },
+            }];
+            lct2._compareRulesToList(bucketData, rules, contents, fakeLogger, 'Disabled', err => {
+                assert.ifError(err);
+                assert(lct2.s3target.send.notCalled);
+                assert.strictEqual(entries.length, 1);
+                assert.strictEqual(entries[0].getActionType(), 'deleteObject');
+                assert.strictEqual(entries[0].getAttribute('target.key'), 'logs/obj1');
+                assert.strictEqual(entries[0].getAttribute('details.lastModified'), lastModified);
+                done();
+            });
+        });
+
+        it('should not send any S3 request when no rule applies', done => {
+            const rules = [{
+                ID: 'expire-tmp',
+                Status: 'Enabled',
+                Filter: { Prefix: 'tmp/' },
+                Expiration: { Days: 1 },
+            }];
+            lct2._compareRulesToList(bucketData, rules, contents, fakeLogger, 'Disabled', err => {
+                assert.ifError(err);
+                assert(lct2.s3target.send.notCalled);
+                assert.strictEqual(entries.length, 0);
+                done();
+            });
+        });
+    });
+
     describe('_retryEntry', () => {
         it('should not retry on success', done => {
             const lct = new LifecycleTask(lp);
@@ -2508,37 +2570,12 @@ describe('lifecycle task helper methods', () => {
     });
 
     describe('_compareObject location metrics', () => {
-        // With the x-amz-scal-archive-info request header, CloudServer's
-        // HeadObject always returns the real storage class: the preserved
-        // cold class for cold and restored objects, the data-store name
-        // otherwise (never the STANDARD placeholder the listing may carry).
         [
-            {
-                desc: 'hot object on the default location',
-                listedStorageClass: 'STANDARD',
-                headStorageClass: 'us-east-1',
-            },
-            {
-                desc: 'hot object on a non-default location',
-                listedStorageClass: 'site-azure',
-                headStorageClass: 'site-azure',
-            },
-            {
-                desc: 'cold object',
-                listedStorageClass: 'location-dmf-v1',
-                headStorageClass: 'location-dmf-v1',
-            },
-            {
-                // restored objects keep the cold class in
-                // x-amz-storage-class even though the restored copy lives
-                // on a warm location
-                desc: 'restored cold object',
-                listedStorageClass: 'location-dmf-v1',
-                headStorageClass: 'location-dmf-v1',
-            },
-        ].forEach(({ desc, listedStorageClass, headStorageClass }) => {
-            it(`should queue the expiration of a ${desc} with the ` +
-            'archive-info storage class', done => {
+            { desc: 'hot object', listedStorageClass: 'STANDARD' },
+            { desc: 'transitioned object', listedStorageClass: 'site-azure' },
+            { desc: 'cold or restored object', listedStorageClass: 'location-dmf-v1' },
+        ].forEach(({ desc, listedStorageClass }) => {
+            it(`should queue the expiration of a ${desc} with the listed storage class`, done => {
                 class LifecycleTaskMock extends LifecycleTask {
                     _sendObjectAction(entry, cb) {
                         this.latestEntry = entry;
@@ -2548,10 +2585,7 @@ describe('lifecycle task helper methods', () => {
 
                 const lifecycleTask = new LifecycleTaskMock(lp);
                 lifecycleTask.s3target = {
-                    send: sinon.stub().resolves({
-                        LastModified: new Date().toISOString(),
-                        StorageClass: headStorageClass,
-                    }),
+                    send: sinon.stub().rejects(new Error('unexpected S3 request')),
                 };
 
                 const bucketData = {
@@ -2573,13 +2607,10 @@ describe('lifecycle task helper methods', () => {
 
                 lifecycleTask._compareObject(bucketData, listedObject, rules, fakeLogger, err => {
                     assert.ifError(err);
-                    assert.strictEqual(lifecycleTask.s3target.send.calledOnce, true);
-                    const command = lifecycleTask.s3target.send.firstCall.args[0];
-                    assert(command.middlewareStack.identify()
-                        .includes('attachArchiveInfoHeader - build'));
+                    assert(lifecycleTask.s3target.send.notCalled);
                     assert.strictEqual(
                         lifecycleTask.latestEntry.getAttribute('details.dataStoreName'),
-                        headStorageClass
+                        listedStorageClass
                     );
                     done();
                 });
