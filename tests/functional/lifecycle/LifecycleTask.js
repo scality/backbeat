@@ -17,7 +17,6 @@ const {
     PutBucketLifecycleConfigurationCommand,
     ListMultipartUploadsCommand,
     AbortMultipartUploadCommand,
-    HeadObjectCommand,
 } = require('@aws-sdk/client-s3');
 
 const Logger = require('werelogs').Logger;
@@ -133,13 +132,6 @@ function createS3ClientWithV2Methods(config) {
 
     client.deleteBucket = function (params, cb) {
         const command = new DeleteBucketCommand(params);
-        this.send(command)
-            .then(result => cb(null, result))
-            .catch(cb);
-    };
-
-    client.headObject = function (params, cb) {
-        const command = new HeadObjectCommand(params);
         this.send(command)
             .then(result => cb(null, result))
             .catch(cb);
@@ -922,15 +914,15 @@ describe('lifecycle task functional tests', function dF() {
 
                 assert(backbeatMetadataProxyMock.putMetadata.calledOnce);
 
-                // Need an extra API call to find the object's LastModified date, from which we can
-                // calculate the transition time (using `getTransitionTimestamp()` to account for
-                // timestreching used in the tests.
-                return s3Client.headObject({ Bucket: 'test-bucket', Key: 'test/obj-1' }, (err, data) => {
+                // The expected transition time depends on the object's LastModified, which is only
+                // known by the server: fetch it from the listing, like the lifecycle task does (HEAD
+                // would truncate milliseconds). `getTransitionTimestamp()` accounts for time stretching.
+                return s3Client.listObjects({ Bucket: 'test-bucket', Prefix: 'test/obj-1' }, (err, data) => {
                     assert.ifError(err);
 
                     const transitionTime = lcTask._lifecycleDateTime.getTransitionTimestamp(
                         params.rules[0].Transitions[0],
-                        data.LastModified,
+                        data.Contents[0].LastModified,
                     );
 
                     const md = backbeatMetadataProxyMock.putMetadata.args[0][0].mdBlob;
