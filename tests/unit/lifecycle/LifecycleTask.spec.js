@@ -5,11 +5,15 @@ const async = require('async');
 const sinon = require('sinon');
 const { errors } = require('@scality/arsenal');
 const { ValidLifecycleRules } = require('@scality/arsenal').models;
+const { ListObjectsCommand, ListObjectVersionsCommand } = require('@aws-sdk/client-s3');
 
 const LifecycleTask = require('../../../extensions/lifecycle/tasks/LifecycleTask');
 const LifecycleTaskV2 = require('../../../extensions/lifecycle/tasks/LifecycleTaskV2');
 const ActionQueueEntry = require('../../../lib/models/ActionQueueEntry');
 const ReplicationAPI = require('../../../extensions/replication/ReplicationAPI');
+const {
+    lifecycleListing: { CURRENT_TYPE, NON_CURRENT_TYPE },
+} = require('../../../lib/constants');
 const { LifecycleMetrics } = require('../../../extensions/lifecycle/LifecycleMetrics');
 const fakeLogger = require('../../utils/fakeLogger');
 const { withActiveSpan } = require('../../utils/withActiveSpan');
@@ -2720,49 +2724,197 @@ describe('lifecycle task helper methods', () => {
         });
     });
 
-    describe('_compareObject location metrics', () => {
-        [
-            { desc: 'hot object', listedStorageClass: 'STANDARD' },
-            { desc: 'transitioned object', listedStorageClass: 'site-azure' },
-            { desc: 'cold or restored object', listedStorageClass: 'location-dmf-v1' },
-        ].forEach(({ desc, listedStorageClass }) => {
-            it(`should queue the expiration of a ${desc} with the listed storage class`, done => {
-                class LifecycleTaskMock extends LifecycleTask {
-                    _sendObjectAction(entry, cb) {
-                        this.latestEntry = entry;
-                        return cb();
+    describe('expiration location', () => {
+        const bucketData = {
+            target: {
+                owner: 'test-owner',
+                bucket: 'test-bucket',
+                accountId: 'test-account',
+            },
+            details: {},
+        };
+        const bucketLCRules = [
+            {
+                ID: 'expire-all',
+                Status: 'Enabled',
+                Filter: { Prefix: '' },
+                Expiration: { Days: 1 },
+                NoncurrentVersionExpiration: { NoncurrentDays: 1 },
+            },
+        ];
+        const expirationOnlyRules = ['Expiration', 'NoncurrentVersionExpiration', 'AbortIncompleteMultipartUpload'];
+        const lastModified = new Date(Date.now() - 10 * DAY).toISOString();
+        const latestVersionId = '39383334383931323137363631303939393939395247303031202033';
+        const nonCurrentVersionId = '39383334393935303033383637313939393939395247303031202031';
+
+        // `stored` is the storage class stored in the object metadata (returned by listings),
+        // `location` is the location reported with x-amz-scal-archive-info
+        const cases = [
+            { desc: 'hot object', stored: 'STANDARD', dataStoreName: 'us-east-1', location: 'us-east-1' },
+            {
+                desc: 'transitioned object',
+                stored: 'site-azure',
+                dataStoreName: 'site-azure',
+                location: 'site-azure',
+            },
+            {
+                desc: 'cold object',
+                stored: 'location-dmf-v1',
+                dataStoreName: 'location-dmf-v1',
+                location: 'location-dmf-v1',
+            },
+            {
+                // the restored copy lives on a hot location, but the object is still accounted to the
+                // cold location
+                desc: 'restored object',
+                stored: 'location-dmf-v1',
+                dataStoreName: 'us-east-1',
+                location: 'location-dmf-v1',
+            },
+            {
+                // location missing from the metadata: STANDARD is returned even with the header
+                desc: 'object with unknown location',
+                stored: 'STANDARD',
+                dataStoreName: undefined,
+                location: 'STANDARD',
+            },
+        ];
+
+        let entries;
+
+        function hasArchiveInfoHeader(command) {
+            return command.middlewareStack.identify().includes('attachArchiveInfoHeader - build');
+        }
+
+        // Mimic CloudServer: listings report the location only when requested with the header
+        function mockS3Listing(task, { stored, location }) {
+            // eslint-disable-next-line no-param-reassign
+            task.s3target = {
+                send: sinon.stub().callsFake(async command => {
+                    const StorageClass = hasArchiveInfoHeader(command) ? location : stored;
+                    if (command instanceof ListObjectsCommand) {
+                        return {
+                            IsTruncated: false,
+                            Contents: [{ ...OBJECT, LastModified: lastModified, StorageClass }],
+                        };
                     }
-                }
+                    if (command instanceof ListObjectVersionsCommand) {
+                        return {
+                            IsTruncated: false,
+                            Versions: [
+                                {
+                                    ...LATEST_VERSION,
+                                    VersionId: latestVersionId,
+                                    LastModified: lastModified,
+                                    StorageClass,
+                                },
+                                {
+                                    ...NON_CURRENT_VERSION,
+                                    VersionId: nonCurrentVersionId,
+                                    LastModified: lastModified,
+                                    StorageClass,
+                                },
+                            ],
+                            DeleteMarkers: [],
+                        };
+                    }
+                    throw new Error(`unexpected S3 request ${command.constructor.name}`);
+                }),
+            };
+        }
 
-                const lifecycleTask = new LifecycleTaskMock(lp);
-                lifecycleTask.s3target = {
-                    send: sinon.stub().rejects(new Error('unexpected S3 request')),
-                };
+        function createTask(TaskClass, supportedRules) {
+            const task = new TaskClass(lp);
+            task.setSupportedRules(supportedRules);
+            entries = [];
+            sinon.stub(task, '_sendObjectAction').callsFake((entry, cb) => {
+                entries.push(entry);
+                cb();
+            });
+            return task;
+        }
 
-                const bucketData = {
-                    target: {
-                        owner: 'test-owner',
-                        bucket: 'test-bucket',
-                        accountId: 'test-account',
-                    },
-                    details: {},
-                };
-                const rules = {
-                    Expiration: {
-                        Date: new Date(Date.now() - DAY),
-                    },
-                };
-                const listedObject = Object.assign({}, OBJECT, {
-                    StorageClass: listedStorageClass,
+        function assertExpirationLocations(expectedEntries, location) {
+            assert.strictEqual(entries.length, expectedEntries);
+            entries.forEach(entry => {
+                assert.strictEqual(entry.getActionType(), 'deleteObject');
+                assert.strictEqual(entry.getAttribute('details.dataStoreName'), location);
+            });
+        }
+
+        cases.forEach(c => {
+            describe(`legacy task, ${c.desc}`, () => {
+                it('should list objects with the archive info header when transitions are enabled', done => {
+                    const task = createTask(LifecycleTask, ValidLifecycleRules);
+                    mockS3Listing(task, c);
+                    task._getObjectList(bucketData, bucketLCRules, 0, fakeLogger, err => {
+                        assert.ifError(err);
+                        assert(task.s3target.send.calledOnce);
+                        assert(hasArchiveInfoHeader(task.s3target.send.firstCall.args[0]));
+                        assertExpirationLocations(1, c.location);
+                        done();
+                    });
                 });
 
-                lifecycleTask._compareObject(bucketData, listedObject, rules, fakeLogger, err => {
+                it('should list versions with the archive info header when transitions are enabled', done => {
+                    const task = createTask(LifecycleTask, ValidLifecycleRules);
+                    mockS3Listing(task, c);
+                    task._getObjectVersions(bucketData, bucketLCRules, 'Enabled', 0, fakeLogger, err => {
+                        assert.ifError(err);
+                        assert(task.s3target.send.calledOnce);
+                        assert(hasArchiveInfoHeader(task.s3target.send.firstCall.args[0]));
+                        assertExpirationLocations(2, c.location);
+                        done();
+                    });
+                });
+
+                it('should list objects without the archive info header when transitions are disabled', done => {
+                    const task = createTask(LifecycleTask, expirationOnlyRules);
+                    mockS3Listing(task, c);
+                    task._getObjectList(bucketData, bucketLCRules, 0, fakeLogger, err => {
+                        assert.ifError(err);
+                        assert(task.s3target.send.calledOnce);
+                        assert(!hasArchiveInfoHeader(task.s3target.send.firstCall.args[0]));
+                        assertExpirationLocations(1, c.stored);
+                        done();
+                    });
+                });
+
+                it('should list versions without the archive info header when transitions are disabled', done => {
+                    const task = createTask(LifecycleTask, expirationOnlyRules);
+                    mockS3Listing(task, c);
+                    task._getObjectVersions(bucketData, bucketLCRules, 'Enabled', 0, fakeLogger, err => {
+                        assert.ifError(err);
+                        assert(task.s3target.send.calledOnce);
+                        assert(!hasArchiveInfoHeader(task.s3target.send.firstCall.args[0]));
+                        assertExpirationLocations(2, c.stored);
+                        done();
+                    });
+                });
+            });
+
+            it(`LifecycleTaskV2 should expire a ${c.desc} with its location`, done => {
+                const task = createTask(LifecycleTaskV2, ValidLifecycleRules);
+                const contents = [
+                    {
+                        ...OBJECT,
+                        LastModified: lastModified,
+                        StorageClass: c.stored,
+                        DataStoreName: c.dataStoreName,
+                        ListType: CURRENT_TYPE,
+                    },
+                    {
+                        ...NON_CURRENT_VERSION,
+                        LastModified: lastModified,
+                        staleDate: lastModified,
+                        StorageClass: c.stored,
+                        DataStoreName: c.dataStoreName,
+                        ListType: NON_CURRENT_TYPE,
+                    },
+                ];
+                task._compareRulesToList(bucketData, bucketLCRules, contents, fakeLogger, err => {
                     assert.ifError(err);
-                    assert(lifecycleTask.s3target.send.notCalled);
-                    assert.strictEqual(
-                        lifecycleTask.latestEntry.getAttribute('details.dataStoreName'),
-                        listedStorageClass,
-                    );
+                    assertExpirationLocations(2, c.location);
                     done();
                 });
             });

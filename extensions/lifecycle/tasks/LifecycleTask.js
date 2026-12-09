@@ -82,6 +82,30 @@ const MAX_RETRIES = 4;
 // parallel tasks, so the total delay of retries should about 1m30s.
 const MAX_RETRIES_TOTAL = CONCURRENCY_DEFAULT * MAX_RETRIES * 10;
 
+// With this header, CloudServer reports the data location in StorageClass for
+// objects stored with a plain S3 class (e.g. STANDARD), and keeps the stored
+// class (a location name) for transitioned, cold and restored objects.
+// STANDARD may still be returned when the location is unknown (older
+// CloudServer or metadata).
+// Only requested when transitions are enabled: otherwise objects stay on their
+// write location, and the lifecycle role may not be granted the
+// scality:GetObjectArchiveInfo permission.
+function attachArchiveInfoHeader(command) {
+    command.middlewareStack.add(
+        next => async args => {
+            if (args.request && args.request.headers) {
+                // eslint-disable-next-line no-param-reassign
+                args.request.headers['x-amz-scal-archive-info'] = 'true';
+            }
+            return next(args);
+        },
+        {
+            step: 'build',
+            name: 'attachArchiveInfoHeader',
+        },
+    );
+}
+
 /**
  * compare 2 version by their stale dates returning:
  * - LT (-1) if v1 is less than v2
@@ -271,6 +295,9 @@ class LifecycleTask extends BackbeatTask {
         }
 
         const command = new ListObjectsCommand(params);
+        if (rulesSupportTransition(this._supportedRules)) {
+            attachArchiveInfoHeader(command);
+        }
         attachReqUids(command, log.getSerializedUids());
         async.waterfall(
             [
@@ -752,6 +779,9 @@ class LifecycleTask extends BackbeatTask {
         }
 
         const command = new ListObjectVersionsCommand(params);
+        if (rulesSupportTransition(this._supportedRules)) {
+            attachArchiveInfoHeader(command);
+        }
         attachReqUids(command, log.getSerializedUids());
         this.s3target
             .send(command)
