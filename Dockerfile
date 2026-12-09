@@ -69,6 +69,6 @@ COPY --from=builder /usr/src/app/node_modules ./node_modules/
 RUN mv bin/ensureServiceUser.js bin/ensureServiceUser \
     && chmod +x bin/ensureServiceUser
 
-ENTRYPOINT ["tini", "-g", "--"]
+ENTRYPOINT ["tini", "--"]
 
 EXPOSE 8900
