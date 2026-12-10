@@ -141,6 +141,34 @@ describe('LifecycleUpdateTransitionTask', () => {
         });
     });
 
+    it('should set the storage class to the location transitioned to', done => {
+        mdObj.setDataStoreName('oldLocationName');
+        actionEntry.setAttribute('toLocation', 'newLocationName');
+        task.processActionEntry(actionEntry, err => {
+            assert.ifError(err);
+            const receivedMd = backbeatMetadataProxyClient.getReceivedMd();
+            assert.strictEqual(receivedMd.dataStoreName, 'newLocationName');
+            assert.strictEqual(receivedMd['x-amz-storage-class'], 'newLocationName');
+            done();
+        });
+    });
+
+    it('should set the storage class to STANDARD when the data was pulled from a CRR location', done => {
+        // the class of an object transitioned on the source names a location of the source
+        mdObj
+            .setDataStoreName('location-crr-source')
+            .setLocation([Object.assign({}, oldLocation[0], { dataStoreName: 'location-crr-source' })])
+            .setAmzStorageClass('sourceLocationName');
+        actionEntry.setAttribute('toLocation', 'newLocationName');
+        task.processActionEntry(actionEntry, err => {
+            assert.ifError(err);
+            const receivedMd = backbeatMetadataProxyClient.getReceivedMd();
+            assert.strictEqual(receivedMd.dataStoreName, 'newLocationName');
+            assert.strictEqual(receivedMd['x-amz-storage-class'], 'STANDARD');
+            done();
+        });
+    });
+
     it('should update metadata but not GC the from-location when it is a CRR location', done => {
         const crrLocation = [Object.assign({}, oldLocation[0], { dataStoreName: 'location-crr-source' })];
         mdObj.setLocation(crrLocation);
