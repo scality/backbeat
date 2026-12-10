@@ -273,7 +273,13 @@ class LifecycleTaskV2 extends LifecycleTask {
         return async.eachLimit(
             contents,
             CONCURRENCY_DEFAULT,
-            (obj, cb) => {
+            (listed, cb) => {
+                // Like listings with x-amz-scal-archive-info, report the location of objects
+                // stored as STANDARD; cold and restored objects keep their cold location.
+                const obj =
+                    listed.StorageClass === 'STANDARD' && listed.DataStoreName
+                        ? { ...listed, StorageClass: listed.DataStoreName }
+                        : listed;
                 const applicableRules = this._getRules(bucketData, lcRules, obj);
                 return this._retryEntry(
                     {
