@@ -82,10 +82,11 @@ class LifecycleUpdateTransitionTask extends BackbeatTask {
         // fields, shared with cloudserver
         const { location } = entry.getAttribute('results');
         const newLocationName = entry.getAttribute('toLocation');
+        const isPullReplication = locationsConfig[objMD.getDataStoreName()]?.isCRR;
         objMD
             .setLocation(location)
             .setDataStoreName(newLocationName)
-            .setAmzStorageClass(newLocationName)
+            .setAmzStorageClass(isPullReplication ? 'STANDARD' : newLocationName)
             .setOriginOp('s3:LifecycleTransition')
             .setUserMetadata({ [TRANSITION_ATTEMPT_MD]: undefined })
             .setTransitionInProgress(false);
