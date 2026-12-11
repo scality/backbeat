@@ -605,6 +605,7 @@ class CopyLocationTask extends BackbeatTask {
             CacheControl: objMD.getCacheControl() || undefined,
             ContentDisposition: objMD.getContentDisposition() || undefined,
             ContentEncoding: objMD.getContentEncoding() || undefined,
+            ContentLanguage: objMD.getContentLanguage() || undefined,
             Tags: JSON.stringify(objMD.getTags()),
             Body: incomingMsg,
             RequestUids: log.getSerializedUids(),
@@ -826,6 +827,7 @@ class CopyLocationTask extends BackbeatTask {
             CacheControl: objMD.getCacheControl() || undefined,
             ContentDisposition: objMD.getContentDisposition() || undefined,
             ContentEncoding: objMD.getContentEncoding() || undefined,
+            ContentLanguage: objMD.getContentLanguage() || undefined,
             UploadId: uploadId,
             Tags: JSON.stringify(objMD.getTags()),
             Body: JSON.stringify(data),
@@ -982,6 +984,7 @@ class CopyLocationTask extends BackbeatTask {
             CacheControl: objMD.getCacheControl() || undefined,
             ContentDisposition: objMD.getContentDisposition() || undefined,
             ContentEncoding: objMD.getContentEncoding() || undefined,
+            ContentLanguage: objMD.getContentLanguage() || undefined,
             Tags: JSON.stringify(objMD.getTags()),
             RequestUids: log.getSerializedUids(),
         });
