@@ -102,6 +102,39 @@ describe('MultipleBackendTask', function test() {
         });
     });
 
+    describe('Content-Language forwarding', () => {
+        const operations = [
+            ['putting an object', (entry, cb) =>
+                task._sendMultipleBackendPutObject(entry, 0, Buffer.alloc(0), fakeLogger, cb)],
+            ['initiating an MPU', (entry, cb) => task._initiateMPU(entry, fakeLogger, cb)],
+            ['completing an MPU', (entry, cb) => task._completeMPU(entry, 'uploadId', [], fakeLogger, cb)],
+        ];
+
+        for (const [description, run] of operations) {
+            for (const language of ['fr-FR', undefined]) {
+                it(`forwards ${language} when ${description}`, async () => {
+                    const entry = {
+                        ...sourceEntry,
+                        getOwnerId: () => 'owner',
+                        getContentMd5: () => 'd41d8cd98f00b204e9800998ecf8427e',
+                        getContentLanguage: () => language,
+                        getReplicationBackend: () => ({}),
+                        setReplicationSiteDataStoreVersionId: () => {},
+                    };
+                    task.backbeatSource = { send: sinon.stub().resolves({}) };
+                    sinon.stub(task, '_publishDataWriteMetrics');
+                    const callback = sinon.spy();
+
+                    await run(entry, callback);
+
+                    assert(callback.calledOnce);
+                    assert.ifError(callback.firstCall.args[0]);
+                    assert.strictEqual(task.backbeatSource.send.firstCall.args[0].input.ContentLanguage, language);
+                });
+            }
+        }
+    });
+
     describe('::_getRangeSize', () => {
         it('should get correct part sizes', () => {
             checkPartLength(0, 0);
