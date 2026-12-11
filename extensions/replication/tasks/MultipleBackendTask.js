@@ -386,6 +386,7 @@ class MultipleBackendTask extends ReplicateObject {
             CacheControl: sourceEntry.getCacheControl() || undefined,
             ContentDisposition: sourceEntry.getContentDisposition() || undefined,
             ContentEncoding: sourceEntry.getContentEncoding() || undefined,
+            ContentLanguage: sourceEntry.getContentLanguage() || undefined,
             UploadId: uploadId,
             Tags: JSON.stringify(sourceEntry.getTags()),
             Body: JSON.stringify(data),
@@ -538,6 +539,7 @@ class MultipleBackendTask extends ReplicateObject {
             CacheControl: sourceEntry.getCacheControl() || undefined,
             ContentDisposition: sourceEntry.getContentDisposition() || undefined,
             ContentEncoding: sourceEntry.getContentEncoding() || undefined,
+            ContentLanguage: sourceEntry.getContentLanguage() || undefined,
             Tags: JSON.stringify(sourceEntry.getTags()),
             RequestUids: log.getSerializedUids(),
         });
@@ -974,6 +976,7 @@ class MultipleBackendTask extends ReplicateObject {
             CacheControl: sourceEntry.getCacheControl() || undefined,
             ContentDisposition: sourceEntry.getContentDisposition() || undefined,
             ContentEncoding: sourceEntry.getContentEncoding() || undefined,
+            ContentLanguage: sourceEntry.getContentLanguage() || undefined,
             Tags: JSON.stringify(sourceEntry.getTags()),
             Body: incomingMsg,
             RequestUids: log.getSerializedUids(),
