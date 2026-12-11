@@ -75,6 +75,7 @@ const mockSourceEntry = {
     getCacheControl: () => undefined,
     getContentDisposition: () => undefined,
     getContentEncoding: () => undefined,
+    getContentLanguage: () => undefined,
     getTags: () => {},
     setAmzServerSideEncryption: () => {},
     setAmzEncryptionKeyId: () => {},
@@ -98,6 +99,7 @@ const mockEmptySourceEntry = {
     getCacheControl: () => undefined,
     getContentDisposition: () => undefined,
     getContentEncoding: () => undefined,
+    getContentLanguage: () => undefined,
     getTags: () => {},
     setReplicationSiteDataStoreVersionId: () => {},
 };
