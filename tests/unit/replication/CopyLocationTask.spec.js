@@ -98,6 +98,50 @@ describe('CopyLocationTask', () => {
         });
     });
 
+    describe('Content-Language forwarding', () => {
+        let task;
+        const operations = [
+            ['putting an object', (entry, md, cb) =>
+                task._sendMultipleBackendPutObject(entry, md, 0, Buffer.alloc(0), fakeLogger, cb)],
+            ['initiating an MPU', (entry, md, cb) => task._initiateMPU(entry, md, fakeLogger, cb)],
+            ['completing an MPU', (entry, md, cb) => task._completeMPU(entry, md, 'uploadId', [], fakeLogger, cb)],
+        ];
+
+        beforeEach(() => {
+            task = new CopyLocationTask({
+                getStateVars: () => ({
+                    site: 'test-site',
+                    mProducer: { getProducer: () => {} },
+                }),
+            });
+            task.destType = 'aws_s3';
+            task.backbeatClient = { send: sinon.stub().resolves({}) };
+            sinon.stub(task._replicationMetric, 'publish');
+        });
+
+        for (const [description, run] of operations) {
+            for (const language of ['fr-FR', undefined]) {
+                it(`forwards ${language} when ${description}`, async () => {
+                    const entry = new ActionQueueEntry({
+                        target: { bucket: 'bucket', key: 'key' },
+                        toLocation: 'test-site',
+                    });
+                    const md = new ObjectMD();
+                    if (language) {
+                        md.setContentLanguage(language);
+                    }
+                    const callback = sinon.spy();
+
+                    await run(entry, md, callback);
+
+                    assert(callback.calledOnce);
+                    assert.ifError(callback.firstCall.args[0]);
+                    assert.strictEqual(task.backbeatClient.send.firstCall.args[0].input.ContentLanguage, language);
+                });
+            }
+        }
+    });
+
     describe('_initiateMPU', () => {
         let task;
         beforeEach(() => {
