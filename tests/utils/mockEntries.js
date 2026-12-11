@@ -12,6 +12,7 @@ const sourceEntry = {
     getCacheControl: () => {},
     getContentDisposition: () => {},
     getContentEncoding: () => {},
+    getContentLanguage: () => {},
     getReplicationIsNFS: () => {},
     getTags: () => {},
     getObjectVersionedKey: () => {},
