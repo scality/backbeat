@@ -4,18 +4,13 @@ const assert = require('assert');
 const sinon = require('sinon');
 const { ZenkoMetrics } = require('@scality/arsenal').metrics;
 
+const { S3BucketNotificationMetrics: Metrics } =
+    require('../../../extensions/s3BucketNotification/S3BucketNotificationMetrics');
+
 const eventsRead = 's3_bucket_notification_populator_events_total';
 const eventsPublished = 's3_bucket_notification_populator_published_total';
 
 describe('S3BucketNotificationMetrics', () => {
-    let Metrics;
-
-    // loaded here, so that a load failure fails only the tests that need it
-    before(() => {
-        Metrics = require('../../../extensions/s3BucketNotification/S3BucketNotificationMetrics')
-            .S3BucketNotificationMetrics;
-    });
-
     afterEach(() => {
         sinon.restore();
     });

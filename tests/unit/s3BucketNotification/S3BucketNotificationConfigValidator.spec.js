@@ -3,22 +3,16 @@
 const assert = require('assert');
 const joi = require('joi');
 
+const {
+    S3BucketNotificationConfigValidator: validator,
+    S3BucketNotificationConfigJoiSchema: schema,
+} = require('../../../extensions/s3BucketNotification/S3BucketNotificationConfigValidator');
 const fixture = require('../lib/config/config.json');
 const { setupEnv, restoreEnv, buildConfig } = require('./utils');
 
 const defaultTopic = 's3-bucket-notification-auto-0-0';
 
 describe('S3BucketNotificationConfigValidator', () => {
-    let validator;
-    let schema;
-
-    // loaded here, so that a load failure fails only the tests that need it
-    before(() => {
-        const module = require('../../../extensions/s3BucketNotification/S3BucketNotificationConfigValidator');
-        validator = module.S3BucketNotificationConfigValidator;
-        schema = module.S3BucketNotificationConfigJoiSchema;
-    });
-
     beforeEach(() => {
         setupEnv();
     });
@@ -66,8 +60,6 @@ describe('S3BucketNotificationConfigValidator', () => {
     });
 });
 
-// a separate block: its tests do not depend on the module that the block above
-// loads
 describe('s3BucketNotification block through Config', () => {
     beforeEach(() => {
         setupEnv();
