@@ -5,6 +5,7 @@ const { execFileSync } = require('child_process');
 const path = require('path');
 
 const extensions = require('../../../extensions');
+const entry = require('../../../extensions/s3BucketNotification');
 const QueuePopulator = require('../../../lib/queuePopulator/QueuePopulator');
 const { setupEnv, restoreEnv } = require('./utils');
 
@@ -24,7 +25,6 @@ describe('s3BucketNotification extension', () => {
     });
 
     it('should register the extension', () => {
-        const entry = require('../../../extensions/s3BucketNotification');
         assert.strictEqual(extensions.s3BucketNotification, entry);
         assert.strictEqual(entry.name, 's3BucketNotification');
         assert.strictEqual(entry.version, '1.0.0');
@@ -32,7 +32,6 @@ describe('s3BucketNotification extension', () => {
     });
 
     it('should export no populator hook', () => {
-        const entry = require('../../../extensions/s3BucketNotification');
         assert.strictEqual(entry.queuePopulatorExtension, undefined);
     });
 
