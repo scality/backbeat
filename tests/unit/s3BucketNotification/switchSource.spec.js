@@ -3,6 +3,7 @@
 const assert = require('assert');
 const path = require('path');
 
+const { findSwitchSource } = require('../../../extensions/s3BucketNotification/switchSource');
 const { setupEnv, restoreEnv, getWorkDir, buildConfig } = require('./utils');
 
 const configFile = 'config file';
@@ -10,13 +11,6 @@ const overrides = 'BACKBEAT_CONFIG_OVERRIDES';
 const block = { extensions: { s3BucketNotification: {} } };
 
 describe('findSwitchSource', () => {
-    let findSwitchSource;
-
-    // loaded here, so that a load failure fails only the tests that need it
-    before(() => {
-        ({ findSwitchSource } = require('../../../extensions/s3BucketNotification/switchSource'));
-    });
-
     beforeEach(() => {
         setupEnv();
     });
@@ -67,8 +61,6 @@ describe('findSwitchSource', () => {
     });
 });
 
-// a separate block: this test does not call the helper, so it does not depend
-// on the module that the block above loads
 describe('switch of the s3BucketNotification extension', () => {
     beforeEach(() => {
         setupEnv();
