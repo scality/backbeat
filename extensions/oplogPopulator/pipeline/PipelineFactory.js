@@ -1,5 +1,55 @@
-const { errors } = require('@scality/arsenal');
+const { errors, versioning } = require('@scality/arsenal');
 const { wildCardForAllBuckets } = require('../constants');
+
+const { DbPrefixes, VersionId } = versioning.VersioningConstants;
+
+const v1Prefixes = [DbPrefixes.Master, DbPrefixes.Version];
+// both prefixes are ASCII and of the same length
+const v1PrefixLength = DbPrefixes.Master.length;
+
+// base object key of an event from its document key, the same for every document of an object
+const objectKeyExpression = {
+    $let: {
+        vars: { id: '$documentKey._id' },
+        in: {
+            $cond: {
+                if: { $eq: [{ $type: '$$id' }, 'string'] },
+                then: {
+                    $let: {
+                        vars: {
+                            start: {
+                                $cond: {
+                                    if: { $in: [{ $substrCP: ['$$id', 0, v1PrefixLength] }, v1Prefixes] },
+                                    then: v1PrefixLength,
+                                    else: 0,
+                                },
+                            },
+                        },
+                        in: {
+                            $let: {
+                                vars: { sep: { $indexOfBytes: ['$$id', VersionId.Separator, '$$start'] } },
+                                in: {
+                                    $substrBytes: [
+                                        '$$id',
+                                        '$$start',
+                                        {
+                                            $cond: {
+                                                if: { $lt: ['$$sep', 0] },
+                                                then: -1,
+                                                else: { $subtract: ['$$sep', '$$start'] },
+                                            },
+                                        },
+                                    ],
+                                },
+                            },
+                        },
+                    },
+                },
+                else: null,
+            },
+        },
+    },
+};
 
 /**
  * @class PipelineFactory
@@ -70,17 +120,10 @@ class PipelineFactory {
         }
         const pipeline = [
             stage,
-            // Synthesise a top-level 'key' from fullDocument.value.key
-            // (insert/replace) or updateDescription.updatedFields.value.key
-            // (update). Relies on object MD writes always $set-ing the whole
-            // 'value' subdocument; a partial dotted $set would mis-partition.
-            // See BB-768 (superseded SMT alternative in PR #2741).
+            // Synthesise a top-level 'key', used as Kafka message key with the
+            // bucket so that the events of an object stay ordered
             {
-                $addFields: {
-                    key: {
-                        $ifNull: ['$fullDocument.value.key', '$updateDescription.updatedFields.value.key'],
-                    },
-                },
+                $addFields: { key: objectKeyExpression },
             },
         ];
         if (this._locationStrippingBytesThreshold > 0) {
@@ -121,5 +164,7 @@ class PipelineFactory {
         throw errors.NotImplemented;
     }
 }
+
+PipelineFactory.objectKeyExpression = objectKeyExpression;
 
 module.exports = PipelineFactory;
