@@ -51,7 +51,7 @@ function sleep(ms) {
  * @class HashedConnectorsManager
  *
  * @classdesc Keeps a fixed number N of hashed connectors: connector k
- * ingests the bucket collections whose name hashes to k modulo N.
+ * ingests the objects whose bucket and object key hash to k modulo N.
  */
 class HashedConnectorsManager {
     /**
