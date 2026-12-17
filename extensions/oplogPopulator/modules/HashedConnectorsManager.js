@@ -51,7 +51,7 @@ function sleep(ms) {
  * @class HashedConnectorsManager
  *
  * @classdesc Keeps a fixed number N of hashed connectors: connector k
- * ingests the bucket collections whose name hashes to k modulo N.
+ * ingests the objects whose bucket and object key hash to k modulo N.
  */
 class HashedConnectorsManager {
     /**
@@ -323,7 +323,7 @@ class HashedConnectorsManager {
 
     /**
      * Creates the missing hashed connectors, from the oplog time reached by
-     * the outdated connectors covering their collections, or else from the
+     * the outdated connectors covering their objects, or else from the
      * current cluster time
      * @param {Object[]} missing specs of the connectors to create
      * @param {Object[]} outdated stopped outdated connectors, `{ connector, parsedName }`
@@ -387,19 +387,38 @@ class HashedConnectorsManager {
     }
 
     /**
+     * Index of the connector with the same slice (first pipeline stage)
+     * @param {ListedConnector} connector outdated connector
+     * @param {Object|null} parsedName its parsed name, null if not hashed
+     * @returns {number|null} index, or null if none
+     */
+    _pairedIndex(connector, parsedName) {
+        const spec = parsedName && this._connectorSpecs[parsedName.index];
+        if (!spec) {
+            return null;
+        }
+        try {
+            const stage = JSON.stringify(JSON.parse(connector.config.pipeline)[0]);
+            const specStage = JSON.stringify(JSON.parse(spec.config.pipeline)[0]);
+            return stage === specStage ? parsedName.index : null;
+        } catch {
+            return null;
+        }
+    }
+
+    /**
      * Start oplog time of a missing connector: the earliest oplog time of
-     * the outdated connectors covering its collections, i.e. all of them
-     * except hashed connectors with the same N and another index
+     * the outdated connectors covering its objects, i.e. all of them except
+     * those paired with another index
      * @param {number} index index of the missing connector
      * @param {Object[]} outdated stopped outdated connectors, `{ connector, parsedName }`
      * @returns {Object|null} `{ t, i }`, or null if none is known
      */
     _startTime(index, outdated) {
-        const covering = outdated.filter(
-            ({ connector, parsedName }) =>
-                connector.oplogTime &&
-                (!parsedName || parsedName.nbConnectors !== this._nbConnectors || parsedName.index === index),
-        );
+        const covering = outdated.filter(({ connector, parsedName }) => {
+            const pairedIndex = this._pairedIndex(connector, parsedName);
+            return connector.oplogTime && (pairedIndex === null || pairedIndex === index);
+        });
         return minTimestamp(covering.map(({ connector }) => connector.oplogTime));
     }
 }

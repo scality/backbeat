@@ -1,8 +1,11 @@
 const assert = require('assert');
 const MongoClient = require('mongodb').MongoClient;
+const { DbPrefixes, VersionId } = require('@scality/arsenal').versioning.VersioningConstants;
 
 const testConfig = require('../../config.json');
 const MultipleBucketsPipelineFactory = require('../../../extensions/oplogPopulator/pipeline/MultipleBucketsPipelineFactory');
+const { transformKey } = require('../../../lib/util/entry');
+const { extractBaseKey } = require('../../../lib/util/versioning');
 
 const mongoUrl = `mongodb://${testConfig.queuePopulator.mongo.replicaSetHosts}/db?replicaSet=rs0`;
 const client = new MongoClient(mongoUrl, {});
@@ -133,43 +136,96 @@ describe('PipelineFactory', function () {
     });
 
     describe('key synthesis ($addFields)', () => {
-        it('should populate key from fullDocument.value.key on insert-shaped docs', async () => {
-            const doc = { fullDocument: { value: { key: 'my/object' } } };
-            await collection.insertOne(doc);
-            const results = await collection.aggregate([addFieldsStage]).toArray();
-            assert.strictEqual(results.length, 1);
-            assert.strictEqual(results[0].key, 'my/object');
+        [
+            ['a master', 'my/object'],
+            ['a version', `my/object${VersionId.Separator}version-id`],
+            ['a v1 master', `${DbPrefixes.Master}my/object`],
+            ['a v1 version', `${DbPrefixes.Version}my/object${VersionId.Separator}version-id`],
+        ].forEach(([desc, id]) => {
+            it(`should derive the object key from the document key of ${desc}`, async () => {
+                await collection.insertOne({ documentKey: { _id: id } });
+                const results = await collection.aggregate([addFieldsStage]).toArray();
+                assert.strictEqual(results[0].key, 'my/object');
+            });
         });
 
-        it('should populate key from updateDescription.updatedFields.value.key on update-shaped docs', async () => {
-            const doc = { updateDescription: { updatedFields: { value: { key: 'my/object' } } } };
-            await collection.insertOne(doc);
+        it('should derive the same key as the queue populators', async () => {
+            const sep = VersionId.Separator;
+            const ids = [
+                'my/object',
+                `my/object${sep}v1`,
+                `${DbPrefixes.Master}my/object`,
+                `${DbPrefixes.Version}my/object${sep}v1`,
+                '日本.jpg',
+                `${DbPrefixes.Version}日本.jpg${sep}v1`,
+            ];
+            await collection.insertMany(ids.map(id => ({ documentKey: { _id: id } })));
             const results = await collection.aggregate([addFieldsStage]).toArray();
-            assert.strictEqual(results.length, 1);
-            assert.strictEqual(results[0].key, 'my/object');
+            assert.strictEqual(results.length, ids.length);
+            results.forEach(({ documentKey, key }) =>
+                assert.strictEqual(key, extractBaseKey(transformKey(documentKey._id)), JSON.stringify(documentKey._id)),
+            );
         });
 
-        it('should prefer fullDocument.value.key when both are present', async () => {
-            const doc = {
-                fullDocument: { value: { key: 'from-full' } },
-                updateDescription: { updatedFields: { value: { key: 'from-update' } } },
-            };
-            await collection.insertOne(doc);
+        it('should give a null key for a non-string document key', async () => {
+            await collection.insertOne({ documentKey: { _id: 12345 } });
             const results = await collection.aggregate([addFieldsStage]).toArray();
-            assert.strictEqual(results[0].key, 'from-full');
+            assert.strictEqual(results[0].key, null);
         });
+    });
 
-        it('should leave key absent when neither path is populated', async () => {
-            // $ifNull returns missing (not null) when all inputs are missing.
-            // The connector's nullable Avro key schema emits this as null on
-            // the wire, so the partition outcome is the same as an explicit
-            // null. In production deletes are ignored, so this case doesn't
-            // occur for consumed events.
-            const doc = { fullDocument: null };
-            await collection.insertOne(doc);
-            const results = await collection.aggregate([addFieldsStage]).toArray();
-            assert.strictEqual(results.length, 1);
-            assert.strictEqual(results[0].key, undefined);
+    describe('key of the change stream events of an object', () => {
+        const keyDb = client.db('pipelineKeyTest', { ignoreUndefined: true });
+        const buckets = { 'key-bucket-v0': false, 'key-bucket-v1': true };
+        // a multi-byte character in the first bytes must not fail the stream
+        const names = ['my/object', '日本.jpg'];
+
+        // metadata writes of a versioned put, then of a version deletion
+        // that leaves a placeholder master (partial $set) behind
+        async function writeObject(coll, v1, name) {
+            const masterKey = `${v1 ? DbPrefixes.Master : ''}${name}`;
+            const versionKey = `${v1 ? DbPrefixes.Version : ''}${name}${VersionId.Separator}v1`;
+            await coll.insertOne({ _id: versionKey, value: { key: name, versionId: 'v1' } });
+            await coll.updateOne(
+                { _id: masterKey },
+                { $set: { value: { key: name, versionId: 'v1' } } },
+                { upsert: true },
+            );
+            await coll.updateOne({ _id: masterKey }, { $set: { 'value.isPHD': true, 'value.versionId': 'v1' } });
+            await coll.deleteOne({ _id: versionKey });
+            await coll.replaceOne({ _id: masterKey }, { value: { key: name } });
+        }
+
+        it('should give every event of an object its object key', async () => {
+            await keyDb.dropDatabase();
+            const { operationTime } = await keyDb.command({ ping: 1 });
+            const pipeline = JSON.parse(new MultipleBucketsPipelineFactory(0).getPipeline(Object.keys(buckets)));
+            const stream = keyDb.watch(pipeline, { startAtOperationTime: operationTime });
+            try {
+                for (const [bucket, v1] of Object.entries(buckets)) {
+                    for (const name of names) {
+                        await writeObject(keyDb.collection(bucket), v1, name);
+                    }
+                }
+                const expected = Object.keys(buckets).length * names.length * 5;
+                const events = [];
+                const deadline = Date.now() + 20000;
+                while (events.length < expected && Date.now() < deadline) {
+                    const event = await stream.tryNext();
+                    if (event) {
+                        events.push(event);
+                    }
+                }
+                assert.strictEqual(events.length, expected);
+                events.forEach(event => {
+                    const { _id: id } = event.documentKey;
+                    const name = names.find(n => id.includes(n));
+                    assert.strictEqual(event.key, name, `${event.operationType} of ${JSON.stringify(id)}`);
+                });
+            } finally {
+                await stream.close();
+                await keyDb.dropDatabase();
+            }
         });
     });
 });

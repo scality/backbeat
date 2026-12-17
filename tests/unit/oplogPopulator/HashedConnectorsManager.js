@@ -27,6 +27,21 @@ function resumeTokenAt(t, i = 0) {
 const logger = new werelogs.Logger('HashedConnectorsManager');
 const prefix = 'backbeat-oplog-';
 const nameGenerator = new ConnectorNameGenerator(prefix);
+
+// pipeline of a connector slicing by bucket only, as before slicing by object
+function bucketSlicedPipeline(nbConnectors, index) {
+    return JSON.stringify([
+        {
+            $match: {
+                'ns.coll': { $not: { $regex: '^(mpuShadowBucket|__).*' } },
+                'operationType': { $in: ['insert', 'update', 'replace'] },
+                '$expr': {
+                    $in: [{ $mod: [{ $toHashedIndexKey: '$ns.coll' }, nbConnectors] }, [index, index - nbConnectors]],
+                },
+            },
+        },
+    ]);
+}
 const startupTimeKey = 'startup.mode.timestamp.start.at.operation.time';
 
 function httpError(statusCode) {
@@ -276,15 +291,29 @@ describe('HashedConnectorsManager', () => {
         assert.deepStrictEqual(order, ['create', 'delete']);
     });
 
-    it('should replace each connector from its own offset when the pipeline changes', async () => {
-        const oldNames = connectorNames(2, 1000);
-        kafkaConnect.add(oldNames[0], { offsetTime: 500 });
-        kafkaConnect.add(oldNames[1], { offsetTime: 700 });
+    it('should replace each connector from its own offset when the pipeline changes after its slice', async () => {
+        const oldSpecs = newManager(2, 1000)._connectorSpecs;
+        kafkaConnect.add(oldSpecs[0].name, { config: oldSpecs[0].config, offsetTime: 500 });
+        kafkaConnect.add(oldSpecs[1].name, { config: oldSpecs[1].config, offsetTime: 700 });
         await reconcile(newManager(2));
         const names = connectorNames(2);
         assert.deepStrictEqual(Object.keys(kafkaConnect.connectors), names);
         assert.deepStrictEqual(startOf(names[0]), { t: 500, i: 0 });
         assert.deepStrictEqual(startOf(names[1]), { t: 700, i: 0 });
+    });
+
+    it('should start every connector from the earliest offset when the slicing changes', async () => {
+        [500, 700].forEach((offsetTime, index) => {
+            const pipeline = bucketSlicedPipeline(2, index);
+            kafkaConnect.add(nameGenerator.hashedName({ nbConnectors: 2, index, pipeline }), {
+                config: { pipeline },
+                offsetTime,
+            });
+        });
+        await reconcile(newManager(2));
+        const names = connectorNames(2);
+        assert.deepStrictEqual(Object.keys(kafkaConnect.connectors), names);
+        names.forEach(name => assert.deepStrictEqual(startOf(name), { t: 500, i: 0 }));
     });
 
     it('should start every connector from the earliest offset when the number of connectors changes', async () => {
@@ -742,13 +771,18 @@ describe('HashedConnectorsManager', () => {
 
         describe('_startTime', () => {
             const at = t => ({ t, i: 0 });
-            const outdatedConnector = (parsedName, t) => {
-                const connector = new ListedConnector({ name: 'c', config: {} });
+            const outdatedConnector = (parsedName, t, pipeline) => {
+                const connector = new ListedConnector({ name: 'c', config: { pipeline } });
                 connector.oplogTime = t === null ? null : at(t);
                 return { connector, parsedName };
             };
-            const hashedAt = (nbConnectors, index, t) =>
-                outdatedConnector({ nbConnectors, index, hash: '00000000' }, t);
+            // outdated hashed connector, whose pipeline only differs after its slice by default
+            const hashedAt = (
+                nbConnectors,
+                index,
+                t,
+                pipeline = newManager(nbConnectors, 1000)._connectorSpecs[index].config.pipeline,
+            ) => outdatedConnector({ nbConnectors, index, hash: '00000000' }, t, pipeline);
 
             it('should start each connector from the one it replaces', () => {
                 const manager = newManager(2);
@@ -756,6 +790,26 @@ describe('HashedConnectorsManager', () => {
                 assert.deepStrictEqual(
                     [0, 1].map(index => manager._startTime(index, outdated)),
                     [at(10), at(20)],
+                );
+            });
+
+            it('should start every connector from the earliest time when the slicing changes', () => {
+                const manager = newManager(2);
+                const outdated = [0, 1].map(index =>
+                    hashedAt(2, index, 10 * (index + 1), bucketSlicedPipeline(2, index)),
+                );
+                assert.deepStrictEqual(
+                    [0, 1].map(index => manager._startTime(index, outdated)),
+                    [at(10), at(10)],
+                );
+            });
+
+            it('should account for a connector whose pipeline cannot be read in every connector', () => {
+                const manager = newManager(2);
+                const outdated = [hashedAt(2, 0, 10), hashedAt(2, 1, 5, '[edited')];
+                assert.deepStrictEqual(
+                    [0, 1].map(index => manager._startTime(index, outdated)),
+                    [at(5), at(5)],
                 );
             });
 
