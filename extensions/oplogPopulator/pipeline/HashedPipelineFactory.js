@@ -4,8 +4,9 @@ const PipelineFactory = require('./PipelineFactory');
 /**
  * @class HashedPipelineFactory
  *
- * @classdesc Generates the pipeline of one hashed connector: every bucket
- * collection whose name hashes to the connector index.
+ * @classdesc Generates the pipeline of one hashed connector: the objects
+ * whose bucket and object key hash to the connector index, so that a bucket
+ * spreads over all connectors while the events of an object stay on one.
  */
 class HashedPipelineFactory extends PipelineFactory {
     /**
@@ -17,9 +18,9 @@ class HashedPipelineFactory extends PipelineFactory {
     }
 
     /**
-     * Makes the stage selecting the collections of one connector. The
-     * `ns.coll` condition stays first so that the per-bucket mode recognizes
-     * (and deletes) hashed connectors.
+     * Makes the stage selecting the objects of one connector. The `ns.coll`
+     * condition stays first so that the per-bucket mode recognizes (and
+     * deletes) hashed connectors.
      * @param {Object} params params
      * @param {number} params.nbConnectors number of hashed connectors
      * @param {number} params.index connector index, in [0, nbConnectors)
@@ -33,7 +34,15 @@ class HashedPipelineFactory extends PipelineFactory {
                 // $mod keeps the sign of the (signed 64-bit) hash: connector k
                 // gets the remainders k and k - nbConnectors
                 '$expr': {
-                    $in: [{ $mod: [{ $toHashedIndexKey: '$ns.coll' }, nbConnectors] }, [index, index - nbConnectors]],
+                    $in: [
+                        {
+                            $mod: [
+                                { $toHashedIndexKey: ['$ns.coll', PipelineFactory.objectKeyExpression] },
+                                nbConnectors,
+                            ],
+                        },
+                        [index, index - nbConnectors],
+                    ],
                 },
             },
         };
