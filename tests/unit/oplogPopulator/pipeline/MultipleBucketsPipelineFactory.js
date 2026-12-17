@@ -1,5 +1,6 @@
 const assert = require('assert');
 const MultipleBucketsPipelineFactory = require('../../../../extensions/oplogPopulator/pipeline/MultipleBucketsPipelineFactory');
+const { objectKeyExpression } = require('../../../../extensions/oplogPopulator/pipeline/PipelineFactory');
 const { constants } = require('@scality/arsenal');
 
 describe('MultipleBucketsPipelineFactory', () => {
@@ -51,13 +52,7 @@ describe('MultipleBucketsPipelineFactory', () => {
 
             assert.strictEqual(pipeline.length, 3);
             assert.deepStrictEqual(pipeline[0], { $match: { 'ns.coll': { $in: ['bucket1', 'bucket2'] } } });
-            assert.deepStrictEqual(pipeline[1], {
-                $addFields: {
-                    key: {
-                        $ifNull: ['$fullDocument.value.key', '$updateDescription.updatedFields.value.key'],
-                    },
-                },
-            });
+            assert.deepStrictEqual(pipeline[1], { $addFields: { key: objectKeyExpression } });
             assert.deepStrictEqual(pipeline[2].$set['fullDocument.value.location'], {
                 $cond: {
                     if: { $gte: ['$fullDocument.value.content-length', thresholdBytes] },
@@ -79,13 +74,7 @@ describe('MultipleBucketsPipelineFactory', () => {
             const pipeline = factory.getPipeline(['bucket1']);
             assert.strictEqual(pipeline.length, 2);
             assert.deepStrictEqual(pipeline[0], { $match: { 'ns.coll': { $in: ['bucket1'] } } });
-            assert.deepStrictEqual(pipeline[1], {
-                $addFields: {
-                    key: {
-                        $ifNull: ['$fullDocument.value.key', '$updateDescription.updatedFields.value.key'],
-                    },
-                },
-            });
+            assert.deepStrictEqual(pipeline[1], { $addFields: { key: objectKeyExpression } });
         });
     });
 
