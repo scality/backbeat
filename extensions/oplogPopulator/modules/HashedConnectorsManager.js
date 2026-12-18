@@ -17,6 +17,7 @@ const paramsJoi = joi
         config: joi
             .object({
                 numberOfConnectors: joi.number().integer().min(1).required(),
+                connectorOutputFormat: joi.string().required(),
             })
             .unknown()
             .required(),
@@ -90,6 +91,7 @@ class HashedConnectorsManager {
                 mongoUrl: params.mongoUrl,
                 oplogTopic: config.topic,
                 heartbeatIntervalMs: config.heartbeatIntervalMs,
+                outputFormat: config.connectorOutputFormat,
             });
             return { index, name, config: { ...connectorConfig, pipeline } };
         });

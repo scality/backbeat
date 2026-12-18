@@ -27,6 +27,7 @@ const oplogPopulatorConfig = {
     kafkaConnectPort: 8083,
     ingestion: 'perBucket',
     numberOfConnectors: 1,
+    connectorOutputFormat: 'json',
     probeServer: { port: 8552 },
 };
 
@@ -298,6 +299,7 @@ describe('OplogPopulator', () => {
                 cronRule: oplogPopulator._config.connectorsUpdateCronRule,
                 prefix: oplogPopulator._config.prefix,
                 heartbeatIntervalMs: oplogPopulator._config.heartbeatIntervalMs,
+                outputFormat: oplogPopulator._config.connectorOutputFormat,
                 kafkaConnectHost: oplogPopulator._config.kafkaConnectHost,
                 kafkaConnectPort: oplogPopulator._config.kafkaConnectPort,
                 metricsHandler: oplogPopulator._metricsHandler,
