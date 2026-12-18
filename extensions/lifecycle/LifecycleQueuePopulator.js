@@ -478,13 +478,12 @@ class LifecycleQueuePopulator extends QueuePopulatorExtension {
     }
 
     _adjustRestoreMaxAge(md) {
+        const expiryDate = this._parseDate(md.archive.restoreWillExpireAt);
         // We might be receiving this message with some delay, so ignore if already expired.
-        const objectExpired = new Date(md.archive.restoreWillExpireAt) < new Date();
-        if (objectExpired) {
+        if (expiryDate < new Date()) {
             return;
         }
 
-        const expiryDate = this._parseDate(md.archive.restoreWillExpireAt);
         const message = JSON.stringify({
             archiveInfo: md.archive.archiveInfo,
             adjust: {
