@@ -10,11 +10,13 @@ const constants = require('../constants');
  * @param {string} params.mongoUrl MongoDB connection url
  * @param {string} params.oplogTopic topic to produce to
  * @param {number} params.heartbeatIntervalMs heartbeat interval
+ * @param {string} params.connectorOutputFormat connector output format
  * @returns {Object} connector configuration
  */
-function buildConnectorConfig({ name, database, mongoUrl, oplogTopic, heartbeatIntervalMs }) {
+function buildConnectorConfig({ name, database, mongoUrl, oplogTopic, heartbeatIntervalMs, connectorOutputFormat }) {
     return {
         ...constants.defaultConnectorConfig,
+        ...constants.connectorOutputFormats[connectorOutputFormat],
         name,
         database,
         'connection.uri': mongoUrl,
