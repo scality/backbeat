@@ -1,9 +1,11 @@
 const assert = require('assert');
 const sinon = require('sinon');
 const werelogs = require('werelogs');
+const { BSON } = require('mongodb');
 const logger = new werelogs.Logger('ListRecordStream');
 const ListRecordStream = require('../../../../../lib/queuePopulator/KafkaLogConsumer/ListRecordStream');
 const KafkaLogConsumerMetrics = require('../../../../../lib/queuePopulator/KafkaLogConsumer/KafkaLogConsumerMetrics');
+const bsonOplogEvents = require('../../../../utils/bsonOplogEvents');
 
 const changeStreamDocument = {
     ns: {
@@ -59,6 +61,31 @@ const getKafkaMessage = value => ({
     offset: 1337,
     partition: 0,
     key: Buffer.from('key'),
+});
+
+const getBsonKafkaMessage = doc => ({
+    ...getKafkaMessage(''),
+    value: Buffer.from(
+        BSON.serialize({
+            ...doc,
+            clusterTime: new BSON.Timestamp(doc.clusterTime.$timestamp),
+        }),
+    ),
+});
+
+const expectedEntry = timestamp => ({
+    timestamp: new Date(timestamp),
+    db: 'example-bucket',
+    entries: [
+        {
+            key: 'example-key',
+            type: 'put',
+            value: JSON.stringify({
+                field: 'value',
+            }),
+            timestamp: '2023-11-29T15:05:57.000Z',
+        },
+    ],
 });
 
 describe('ListRecordStream', () => {
@@ -192,6 +219,98 @@ describe('ListRecordStream', () => {
             });
         });
 
+        it('should return correct format entry from a BSON message', done => {
+            const kafkaMessage = getBsonKafkaMessage(changeStreamDocument);
+            listRecordStream.write(kafkaMessage);
+            listRecordStream.once('data', data => {
+                assert.deepEqual(data, expectedEntry(kafkaMessage.timestamp));
+                return done();
+            });
+        });
+
+        it('should return the update metadata from a BSON message', done => {
+            const kafkaMessage = getBsonKafkaMessage(changeStreamDocumentUpdate);
+            listRecordStream.write(kafkaMessage);
+            listRecordStream.once('data', data => {
+                assert.deepEqual(data, expectedEntry(kafkaMessage.timestamp));
+                return done();
+            });
+        });
+
+        it('should serialize the dates of a BSON message as ISO strings', done => {
+            const restoreRequestedAt = new Date('2026-12-18T10:00:00.000Z');
+            const doc = {
+                ...changeStreamDocument,
+                fullDocument: { value: { field: 'value', archive: { restoreRequestedAt } } },
+            };
+            listRecordStream.write(getBsonKafkaMessage(doc));
+            listRecordStream.once('data', data => {
+                assert.deepStrictEqual(JSON.parse(data.entries[0].value), {
+                    field: 'value',
+                    archive: { restoreRequestedAt: '2026-12-18T10:00:00.000Z' },
+                });
+                return done();
+            });
+        });
+
+        it('should skip the deleted flag update of a BSON message', done => {
+            const flag = {
+                ...changeStreamDocumentUpdate,
+                updateDescription: { updatedFields: { 'value.deleted': true, 'value': {} }, removedFields: [] },
+            };
+            const kafkaMessage = getBsonKafkaMessage(changeStreamDocument);
+            listRecordStream.write(getBsonKafkaMessage(flag));
+            listRecordStream.write(kafkaMessage);
+            listRecordStream.once('data', data => {
+                assert.deepEqual(data, expectedEntry(kafkaMessage.timestamp));
+                return done();
+            });
+        });
+
+        [
+            { it: 'a corrupted BSON message', value: Buffer.from([5, 0, 0, 1, 0]) },
+            { it: 'a truncated BSON message', value: Buffer.from(BSON.serialize(changeStreamDocument)).subarray(1) },
+            { it: 'a message without value', value: null },
+        ].forEach(params => {
+            it(`should skip ${params.it}`, done => {
+                const kafkaMessage = getKafkaMessage(JSON.stringify(changeStreamDocument));
+                listRecordStream.write({ ...kafkaMessage, value: params.value });
+                listRecordStream.write(kafkaMessage);
+                listRecordStream.once('data', data => {
+                    assert.deepEqual(data, expectedEntry(kafkaMessage.timestamp));
+                    return done();
+                });
+            });
+        });
+
+        it('should decode an insert emitted by the connector as BSON', done => {
+            listRecordStream.write({ ...getKafkaMessage(''), value: bsonOplogEvents.putEvent });
+            listRecordStream.once('data', data => {
+                assert.strictEqual(data.db, 'e2e-repl-1');
+                const [entry] = data.entries;
+                assert.strictEqual(entry.key, '\x7fVbb964/bson/obj-5\x0098202392959986999999RG00001e9zjrq?1');
+                assert.strictEqual(entry.type, 'put');
+                assert.strictEqual(entry.timestamp, '2026-12-18T15:17:20.000Z');
+                assert.strictEqual(JSON.parse(entry.value).key, 'bb964/bson/obj-5');
+                return done();
+            });
+        });
+
+        it('should decode a restore request emitted by the connector as BSON', done => {
+            listRecordStream.write({ ...getKafkaMessage(''), value: bsonOplogEvents.restoreEvent });
+            listRecordStream.once('data', data => {
+                assert.strictEqual(data.db, 'archive');
+                const [entry] = data.entries;
+                assert.strictEqual(entry.type, 'put');
+                assert.deepStrictEqual(JSON.parse(entry.value).archive, {
+                    archiveInfo: { archiveId: '69b2d875fc289c00d659a94b' },
+                    restoreRequestedAt: '2026-12-18T15:17:26.300Z',
+                    restoreRequestedDays: 1,
+                });
+                return done();
+            });
+        });
+
         it('should skip empty record', done => {
             const kafkaMessage = getKafkaMessage(JSON.stringify(changeStreamDocument));
             const EmptyKafkaMessage = getKafkaMessage('{}');
@@ -280,6 +399,17 @@ describe('ListRecordStream', () => {
                 assert.strictEqual(data.entries[0].type, 'put');
                 assert.strictEqual(data.entries[0].value, JSON.stringify({ field: 'value' }));
                 return done();
+            });
+        });
+    });
+
+    describe('_getTimestamp', () => {
+        [
+            { it: 'extended JSON', timestamp: { $timestamp: { t: 1701270357, i: 1 } } },
+            { it: 'BSON', timestamp: new BSON.Timestamp({ t: 1701270357, i: 1 }) },
+        ].forEach(params => {
+            it(`should return the date of a ${params.it} timestamp`, () => {
+                assert.strictEqual(listRecordStream._getTimestamp(params.timestamp), '2023-11-29T15:05:57.000Z');
             });
         });
     });

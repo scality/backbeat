@@ -1,6 +1,7 @@
 const joi = require('joi');
 const { probeServerJoi } = require('../../lib/config/configItems.joi');
 const { extensionConfigValidator } = require('../../lib/config/extensionConfigValidator');
+const { connectorOutputFormats } = require('./constants');
 
 const joiSchema = joi.object({
     topic: joi.string().required(),
@@ -27,6 +28,10 @@ const joiSchema = joi.object({
         otherwise: joi.string().default('*/1 * * * * *'),
     }),
     heartbeatIntervalMs: joi.number().default(10000),
+    connectorOutputFormat: joi
+        .string()
+        .valid(...Object.keys(connectorOutputFormats))
+        .default('json'),
 });
 
 module.exports = {

@@ -88,6 +88,7 @@ describe('ConnectorsManager', () => {
             oplogTopic: 'oplog',
             cronRule: '*/5 * * * * *',
             heartbeatIntervalMs: 10000,
+            outputFormat: 'json',
             kafkaConnectHost: '127.0.0.1',
             kafkaConnectPort: 8083,
             metricsHandler: new OplogPopulatorMetrics(logger),
@@ -110,6 +111,16 @@ describe('ConnectorsManager', () => {
         it('should return default configuration', () => {
             const config = connectorsManager._getDefaultConnectorConfiguration('source-connector');
             assert.deepEqual(config, connectorConfig);
+        });
+
+        it('should use the configured output format', () => {
+            connectorsManager._outputFormat = 'bson';
+            const config = connectorsManager._getDefaultConnectorConfiguration('source-connector');
+            assert.deepEqual(config, {
+                ...connectorConfig,
+                'output.format.value': 'bson',
+                'value.converter': 'org.apache.kafka.connect.converters.ByteArrayConverter',
+            });
         });
     });
 
