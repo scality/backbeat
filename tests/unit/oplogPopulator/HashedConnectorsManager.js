@@ -141,7 +141,11 @@ describe('HashedConnectorsManager', () => {
     let metrics;
     let getClusterTime;
 
-    function newManager(nbConnectors, locationStrippingBytesThreshold = 0, { fakeKafkaConnect = true } = {}) {
+    function newManager(
+        nbConnectors,
+        locationStrippingBytesThreshold = 0,
+        { fakeKafkaConnect = true, connectorOutputFormat = 'json' } = {},
+    ) {
         const manager = new HashedConnectorsManager({
             config: {
                 numberOfConnectors: nbConnectors,
@@ -152,6 +156,7 @@ describe('HashedConnectorsManager', () => {
                 kafkaConnectHost: 'localhost',
                 kafkaConnectPort: 8083,
                 locationStrippingBytesThreshold,
+                connectorOutputFormat,
             },
             database: 'metadata',
             mongoUrl: 'mongodb://localhost:27017',
@@ -643,6 +648,20 @@ describe('HashedConnectorsManager', () => {
             assert.strictEqual(config['connection.uri'], 'mongodb://localhost:27017');
             assert.strictEqual(config['offset.partition.name'], 'partition-live');
             assert.strictEqual(config[startupTimeKey], startTime);
+        });
+
+        it('should switch the output format in place, keeping the connector offset', async () => {
+            const [jsonSpec] = newManager(1)._connectorSpecs;
+            const manager = newManager(1, 0, { connectorOutputFormat: 'bson' });
+            const [spec] = manager._connectorSpecs;
+            assert.strictEqual(spec.name, jsonSpec.name);
+            kafkaConnect.add(spec.name, { config: { ...jsonSpec.config, 'offset.partition.name': 'partition-live' } });
+            await reconcile(manager);
+            assert.deepStrictEqual(kafkaConnect.callsOf('update'), [spec.name]);
+            const { config } = kafkaConnect.connectors[spec.name];
+            assert.strictEqual(config['output.format.value'], 'bson');
+            assert.strictEqual(config['value.converter'], 'org.apache.kafka.connect.converters.ByteArrayConverter');
+            assert.strictEqual(config['offset.partition.name'], 'partition-live');
         });
 
         it('should update a failed connector whose settings drifted, rather than restart it', async () => {

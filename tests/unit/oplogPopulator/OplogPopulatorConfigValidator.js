@@ -25,6 +25,25 @@ describe('OplogPopulatorConfigValidator', () => {
         });
     });
 
+    describe('connectorOutputFormat validation', () => {
+        it('should default to json', () => {
+            const result = OplogPopulatorConfigJoiSchema.validate(defaultConfig);
+            assert.ifError(result.error);
+            assert.strictEqual(result.value.connectorOutputFormat, 'json');
+        });
+
+        it('should accept bson', () => {
+            const result = OplogPopulatorConfigJoiSchema.validate({ ...defaultConfig, connectorOutputFormat: 'bson' });
+            assert.ifError(result.error);
+            assert.strictEqual(result.value.connectorOutputFormat, 'bson');
+        });
+
+        it('should reject unknown formats', () => {
+            const result = OplogPopulatorConfigJoiSchema.validate({ ...defaultConfig, connectorOutputFormat: 'avro' });
+            assert(result.error);
+        });
+    });
+
     describe('ingestion validation', () => {
         it('should default to per-bucket ingestion', () => {
             const result = OplogPopulatorConfigJoiSchema.validate(defaultConfig);

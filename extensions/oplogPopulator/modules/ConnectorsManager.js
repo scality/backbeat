@@ -23,6 +23,10 @@ const paramsJoi = joi
         cronRule: joi.string().required(),
         prefix: joi.string(),
         heartbeatIntervalMs: joi.number().required(),
+        connectorOutputFormat: joi
+            .string()
+            .valid(...Object.keys(constants.connectorOutputFormats))
+            .required(),
         kafkaConnectHost: joi.string().required(),
         kafkaConnectPort: joi.number().required(),
         metricsHandler: joi.object().instance(OplogPopulatorMetrics).required(),
@@ -50,6 +54,7 @@ class ConnectorsManager extends EventEmitter {
      * @param {string} params.mongoUrl MongoDB connection url
      * @param {string} params.oplogTopic topic to use for oplog
      * @param {string} params.cronRule connector updates cron rule
+     * @param {string} params.connectorOutputFormat connector output format
      * @param {string} params.kafkaConnectHost kafka connect host
      * @param {number} params.kafkaConnectPort kafka connect port
      * @param {AllocationStrategy} params.allocationStrategy allocation strategy
@@ -62,6 +67,7 @@ class ConnectorsManager extends EventEmitter {
         this._nbConnectors = params.nbConnectors;
         this._cronRule = params.cronRule;
         this._heartbeatIntervalMs = params.heartbeatIntervalMs;
+        this._connectorOutputFormat = params.connectorOutputFormat;
         this._logger = params.logger;
         this._kafkaConnectHost = params.kafkaConnectHost;
         this._kafkaConnectPort = params.kafkaConnectPort;
@@ -94,6 +100,7 @@ class ConnectorsManager extends EventEmitter {
             mongoUrl: this._mongoUrl,
             oplogTopic: this._oplogTopic,
             heartbeatIntervalMs: this._heartbeatIntervalMs,
+            connectorOutputFormat: this._connectorOutputFormat,
         });
     }
 

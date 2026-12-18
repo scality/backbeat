@@ -56,6 +56,7 @@ const connectorConfig = {
 };
 
 describe('ConnectorsManager', () => {
+    let connectorsManagerParams;
     let connectorsManager;
     let connector1;
 
@@ -81,13 +82,14 @@ describe('ConnectorsManager', () => {
         connectorDeleteStub = sinon.stub(connector1._kafkaConnect, 'deleteConnector').resolves();
         connectorUpdateStub = sinon.stub(connector1._kafkaConnect, 'updateConnectorConfig').resolves();
         connectorRestartStub = sinon.stub(connector1._kafkaConnect, 'restartConnector').resolves();
-        connectorsManager = new ConnectorsManager({
+        connectorsManagerParams = {
             nbConnectors: 1,
             database: 'metadata',
             mongoUrl: 'mongodb://localhost:27017/?w=majority&readPreference=primary',
             oplogTopic: 'oplog',
             cronRule: '*/5 * * * * *',
             heartbeatIntervalMs: 10000,
+            connectorOutputFormat: 'json',
             kafkaConnectHost: '127.0.0.1',
             kafkaConnectPort: 8083,
             metricsHandler: new OplogPopulatorMetrics(logger),
@@ -99,7 +101,8 @@ describe('ConnectorsManager', () => {
             ),
             pipelineFactory,
             logger,
-        });
+        };
+        connectorsManager = new ConnectorsManager(connectorsManagerParams);
     });
 
     afterEach(() => {
@@ -110,6 +113,19 @@ describe('ConnectorsManager', () => {
         it('should return default configuration', () => {
             const config = connectorsManager._getDefaultConnectorConfiguration('source-connector');
             assert.deepEqual(config, connectorConfig);
+        });
+
+        it('should use the configured output format', () => {
+            const bsonConnectorsManager = new ConnectorsManager({
+                ...connectorsManagerParams,
+                connectorOutputFormat: 'bson',
+            });
+            const config = bsonConnectorsManager._getDefaultConnectorConfiguration('source-connector');
+            assert.deepEqual(config, {
+                ...connectorConfig,
+                'output.format.value': 'bson',
+                'value.converter': 'org.apache.kafka.connect.converters.ByteArrayConverter',
+            });
         });
     });
 
