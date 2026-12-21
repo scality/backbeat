@@ -235,8 +235,10 @@ class NotificationQueuePopulator extends QueuePopulatorExtension {
                         return undefined;
                     }
                     // get destination specific notification config
-                    const queueConfig = config.notificationConfiguration.queueConfig.filter(
-                        c => c.queueArn.split(':').pop() === destination.resource
+                    const queueConfig = configUtil.filterRulesByDestination(
+                        config.notificationConfiguration.queueConfig,
+                        destination.resource,
+                        this.notificationConfig.skipTenantRules,
                     );
                     if (!queueConfig.length) {
                         // skip, if there is no config for the current
