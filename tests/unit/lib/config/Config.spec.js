@@ -621,4 +621,56 @@ describe('historic config env vars', () => {
         assert.strictEqual(config.extensions.lifecycle.rules, undefined);
         assert.strictEqual(config.localCache, undefined);
     });
+
+    describe('getConfigFileField', () => {
+        const fileGc = { ...backbeatConfig.extensions.gc, topic: 'from-file' };
+        const gcSections = { extensions: { ...backbeatConfig.extensions, gc: fileGc } };
+        const gcOverride = {
+            [CONFIG_OVERRIDES]: JSON.stringify({ extensions: { gc: { topic: 'from-override' } } }),
+        };
+
+        afterEach(() => {
+            sinon.restore();
+        });
+
+        it('should return the value that the config file held', () => {
+            const config = configWith(gcOverride, gcSections);
+            assert.strictEqual(config.extensions.gc.topic, 'from-override');
+            assert.strictEqual(config.getConfigFileField(['extensions', 'gc', 'topic']), 'from-file');
+        });
+
+        it('should return nothing for a path that the file does not hold', () => {
+            const config = configWith(gcOverride, gcSections);
+            assert.strictEqual(config.getConfigFileField(['extensions', 'gc', 'noSuchKey']), undefined);
+        });
+
+        it('should return null when the file held null', () => {
+            const config = configWith({
+                [CONFIG_OVERRIDES]: JSON.stringify({ extensions: { s3BucketNotification: {} } }),
+            }, {
+                queuePopulator: { ...backbeatConfig.queuePopulator, logSource: 'bucketd' },
+                extensions: { ...backbeatConfig.extensions, s3BucketNotification: null },
+            });
+            assert(config.extensions.s3BucketNotification);
+            assert.strictEqual(config.getConfigFileField(['extensions', 's3BucketNotification']), null);
+        });
+
+        it('should give a copy that a caller cannot change', () => {
+            const config = configWith(gcOverride, gcSections);
+            config.getConfigFileField(['extensions', 'gc']).topic = 'changed';
+            assert.strictEqual(config.getConfigFileField(['extensions', 'gc', 'topic']), 'from-file');
+        });
+
+        it('should keep the file copy out of the serialized config', () => {
+            const config = configWith(gcOverride, gcSections);
+            assert(!JSON.stringify(config).includes('from-file'));
+        });
+
+        it('should answer from the copy without reading the file again', () => {
+            const config = configWith(gcOverride, gcSections);
+            const read = sinon.spy(fs, 'readFileSync');
+            assert.strictEqual(config.getConfigFileField(['extensions', 'gc', 'topic']), 'from-file');
+            assert(read.notCalled);
+        });
+    });
 });

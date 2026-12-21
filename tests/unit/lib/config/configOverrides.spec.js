@@ -2,11 +2,19 @@
 
 const assert = require('assert');
 
-const { applyConfigOverrides, mergePatch } = require('../../../../lib/config/configOverrides');
+const {
+    applyConfigOverrides,
+    mergePatch,
+    CONFIG_OVERRIDES: exportedName,
+} = require('../../../../lib/config/configOverrides');
 
 const CONFIG_OVERRIDES = 'BACKBEAT_CONFIG_OVERRIDES';
 
 describe('config overrides', () => {
+    it('should export the name of the overrides variable', () => {
+        assert.strictEqual(exportedName, CONFIG_OVERRIDES);
+    });
+
     describe('mergePatch', () => {
         // the test cases of RFC 7386, appendix A
         [
