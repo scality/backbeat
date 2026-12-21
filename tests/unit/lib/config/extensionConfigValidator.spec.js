@@ -100,11 +100,12 @@ describe('extension config validator', () => {
             ['notification', 'EXTENSIONS_NOTIFICATION_TOPIC', 'topic'],
             ['oplogPopulator', 'EXTENSIONS_OPLOG_POPULATOR_TOPIC', 'topic'],
             ['replication', 'EXTENSIONS_REPLICATION_TOPIC', 'topic'],
+            ['s3BucketNotification', 'EXTENSIONS_S3_BUCKET_NOTIFICATION_TOPIC', 'topic', {}],
         ];
 
-        cases.forEach(([name, envVar, field]) => {
+        cases.forEach(([name, envVar, field, block]) => {
             it(`should apply ${envVar}`, () => {
-                const config = JSON.parse(JSON.stringify(backbeatConfig.extensions[name]));
+                const config = JSON.parse(JSON.stringify(block || backbeatConfig.extensions[name]));
                 const validated = withEnv(
                     { [envVar]: 'from-env' },
                     () => extensions[name].configValidator(globalConfig, config));
