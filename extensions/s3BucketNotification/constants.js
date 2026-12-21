@@ -6,6 +6,7 @@ module.exports = {
     extensionName: 's3BucketNotification',
     defaultTopic: 's3-bucket-notification-auto-0-0',
     envelopeVersion: 1,
+    ruleStoreConcurrency: 10,
     switchSources: {
         configFile: 'config file',
         overrides: CONFIG_OVERRIDES,

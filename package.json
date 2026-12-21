@@ -36,6 +36,7 @@
     "build": "tsc",
     "start": "node bin/backbeat.js",
     "notification_populator": "BACKBEAT_QUEUEPOPULATOR_EXTENSIONS=notification node bin/queuePopulator.js",
+    "s3_bucket_notification_populator": "BACKBEAT_QUEUEPOPULATOR_EXTENSIONS=s3BucketNotification node bin/queuePopulator.js",
     "notification_processor": "node extensions/notification/queueProcessor/task.js"
   },
   "repository": {
