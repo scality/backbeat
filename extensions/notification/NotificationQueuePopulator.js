@@ -6,6 +6,7 @@ const configUtil = require('./utils/config');
 const safeJsonParse = require('../../lib/util/safeJsonParse');
 const { extractBaseKey, isShadowedMaster } = require('../../lib/util/versioning');
 const messageUtil = require('./utils/message');
+const { logSkipTenantRulesSwitch } = require('./switchSource');
 const notifConstants = require('./constants');
 const QueuePopulatorExtension =
     require('../../lib/queuePopulator/QueuePopulatorExtension');
@@ -26,6 +27,7 @@ class NotificationQueuePopulator extends QueuePopulatorExtension {
         this.bnConfigManager = params.bnConfigManager;
         assert(this.bnConfigManager, 'bucket notification configuration manager'
             + ' is not set');
+        logSkipTenantRulesSwitch(this.notificationConfig, this.log);
         // callbackify functions
         this._processObjectEntryCb = util.callbackify(this._processObjectEntry).bind(this);
         this._metricsStore = params.metricsHandler;

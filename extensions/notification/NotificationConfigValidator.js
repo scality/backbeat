@@ -107,6 +107,7 @@ const joiSchema = joi.object({
 
 module.exports = {
     notificationConfigValidator: extensionConfigValidator('notification', joiSchema),
+    notificationConfigJoiSchema: joiSchema,
     authSchema,
     credentialsFileSchema,
 };

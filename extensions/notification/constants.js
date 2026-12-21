@@ -1,3 +1,5 @@
+const { CONFIG_OVERRIDES } = require('../../lib/config/configOverrides');
+
 const constants = {
     extensionName: 'notification',
     nameFilter: {
@@ -25,7 +27,12 @@ const constants = {
     eventSource: 'scality:s3',
     eventS3SchemaVersion: '1.0',
     supportedSaslProtocols: ['SASL_PLAINTEXT', 'SASL_SSL'],
-    supportedScramMechanisms: ['SHA-256', 'SHA-512']
+    supportedScramMechanisms: ['SHA-256', 'SHA-512'],
+    // where the switch of the legacy skip of tenant rules was set
+    switchSources: {
+        configFile: 'config file',
+        overrides: CONFIG_OVERRIDES,
+    },
 };
 
 module.exports = constants;
