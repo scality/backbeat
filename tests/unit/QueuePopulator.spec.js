@@ -5,6 +5,7 @@ const zookeeper = require('node-zookeeper-client');
 const QueuePopulator = require('../../lib/queuePopulator/QueuePopulator');
 const constants = require('../../lib/constants');
 const { errors } = require('@scality/arsenal');
+const { setupEnv, restoreEnv, buildConfig, stubConfigFile, buildPopulator } = require('./s3BucketNotification/utils');
 
 describe('QueuePopulator', () => {
     let qp;
@@ -411,6 +412,84 @@ describe('QueuePopulator', () => {
             buildPopulator();
             assert.deepStrictEqual(Object.keys(extConfigs),
                 ['replication', 'lifecycle', 'notification']);
+        });
+    });
+
+    describe('log source check', () => {
+        const block = { s3BucketNotification: { topic: 'topic' } };
+        let clock;
+
+        // a populator whose steps around the check call back at once, so that no
+        // reader or client is built; the fake clock holds the timer of the metrics export
+        function buildStubbedPopulator(logSource, extConfigs) {
+            const populator = buildPopulator(extConfigs, logSource);
+            ['_setupMetricsClients', '_setupFailedCRRClients', '_setupZookeeper',
+                '_setupNotificationConfigManager', '_setupExtensions'].forEach(step => {
+                sinon.stub(populator, step).callsFake(cb => cb());
+            });
+            sinon.stub(populator, '_setupLogSources');
+            sinon.stub(populator._circuitBreaker, 'start');
+            return populator;
+        }
+
+        beforeEach(() => {
+            setupEnv();
+            stubConfigFile(buildConfig({ block: {} }));
+            clock = sinon.useFakeTimers();
+        });
+
+        afterEach(() => {
+            // a setup that stopped halfway leaves no clock
+            clock?.restore();
+            clock = null;
+            sinon.restore();
+            restoreEnv();
+        });
+
+        ['kafka', 'dmd', 'ingestion'].forEach(logSource => {
+            it(`should refuse the extension on a log source that gives no log position: ${logSource}`, done => {
+                const populator = buildStubbedPopulator(logSource, block);
+                populator.open(err => {
+                    assert(err, 'open should fail');
+                    assert(err.is.NotImplemented);
+                    assert(err.description.includes(logSource));
+                    assert(err.description.includes('s3BucketNotification'));
+                    sinon.assert.notCalled(populator._setupLogSources);
+                    sinon.assert.notCalled(populator._setupExtensions);
+                    done();
+                });
+            });
+        });
+
+        it('should open as before on kafka without the extension', done => {
+            const populator = buildStubbedPopulator('kafka', {});
+            populator.open(err => {
+                assert.ifError(err);
+                sinon.assert.calledOnce(populator._setupLogSources);
+                done();
+            });
+        });
+
+        it('should open on kafka with an extension that needs no log position', done => {
+            const populator = buildStubbedPopulator('kafka', {});
+            sinon.stub(populator, '_loadExtensions').callsFake(() => {
+                populator._extensions = [{}];
+                populator._loadedExtensions = ['replication'];
+            });
+            populator.open(err => {
+                assert.ifError(err);
+                sinon.assert.calledOnce(populator._setupLogSources);
+                done();
+            });
+        });
+
+        it('should open the extension on bucketd', done => {
+            const populator = buildStubbedPopulator('bucketd', block);
+            populator.open(err => {
+                assert.ifError(err);
+                sinon.assert.calledOnce(populator._setupLogSources);
+                done();
+            });
         });
     });
 });
