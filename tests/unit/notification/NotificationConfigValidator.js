@@ -476,3 +476,49 @@ describe('NotificationConfigValidator ::', () => {
         })
     );
 });
+
+describe('NotificationConfigValidator skipTenantRules ::', () => {
+    const envNames = [
+        'EXTENSIONS_NOTIFICATION_SKIP_TENANT_RULES',
+        'BACKBEAT_CONFIG_OVERRIDES',
+    ];
+    let savedEnv;
+
+    beforeEach(() => {
+        savedEnv = {};
+        envNames.forEach(name => {
+            savedEnv[name] = process.env[name];
+            delete process.env[name];
+        });
+    });
+
+    afterEach(() => {
+        envNames.forEach(name => {
+            if (savedEnv[name] === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = savedEnv[name];
+            }
+        });
+    });
+
+    it('should default the switch to off', () => {
+        const result = notificationConfigValidator(null, defaultExtConfig);
+        assert.strictEqual(result.skipTenantRules, false);
+    });
+
+    it('should accept the switch on', () => {
+        const result = notificationConfigValidator(null, {
+            ...defaultExtConfig,
+            skipTenantRules: true,
+        });
+        assert.strictEqual(result.skipTenantRules, true);
+    });
+
+    it('should reject an unknown key of the block', () => {
+        assert.throws(() => notificationConfigValidator(null, {
+            ...defaultExtConfig,
+            skipTenantRule: true,
+        }), /"skipTenantRule" is not allowed/);
+    });
+});
