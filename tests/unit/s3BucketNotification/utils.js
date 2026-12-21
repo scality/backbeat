@@ -123,7 +123,32 @@ function buildConfig({ block, extensions, logSource = 'bucketd', probeServer = t
     return new Config();
 }
 
+const tenantArn = 'arn:scality:bucketnotif::123456789012:destination1';
+const globalArn = 'arn:scality:bucketnotif:::destination1';
+
+/**
+ * Builds one rule of a bucket notification configuration, as the metadata
+ * holds it.
+ *
+ * @param {Object} [params] - what differs from the default rule
+ * @param {string} [params.arn] - destination ARN of the rule
+ * @param {string[]} [params.events] - event names of the rule
+ * @param {string} [params.id] - id of the rule
+ * @param {Object[]} [params.filterRules] - key filter rules, if any
+ * @returns {Object} the rule
+ */
+function buildRule({ arn = tenantArn, events = ['s3:ObjectCreated:*'], id = 'rule1', filterRules } = {}) {
+    const rule = { id, events, queueArn: arn };
+    if (filterRules !== undefined) {
+        rule.filterRules = filterRules;
+    }
+    return rule;
+}
+
 module.exports = {
+    tenantArn,
+    globalArn,
+    buildRule,
     setupEnv,
     restoreEnv,
     buildConfig,
