@@ -688,3 +688,111 @@ describe('notification QueueProcessor destination id not matching the rule desti
         }, done);
     });
 });
+
+describe('notification QueueProcessor skipTenantRules', () => {
+    const envNames = [
+        'EXTENSIONS_NOTIFICATION_SKIP_TENANT_RULES',
+        'BACKBEAT_CONFIG_OVERRIDES',
+    ];
+    const tenantRule = {
+        id: 'tenant',
+        queueArn: 'arn:scality:bucketnotif::123456789012:destId',
+        events: ['s3:ObjectCreated:*'],
+    };
+    const globalRule = {
+        id: 'global',
+        queueArn: 'arn:scality:bucketnotif:::destId',
+        events: ['s3:ObjectCreated:*'],
+    };
+    const kafkaEntry = {
+        value: JSON.stringify({
+            bucket: 'mybucket',
+            key: 'key',
+            eventType: 's3:ObjectCreated:Put',
+            value: '{}',
+        }),
+    };
+    let savedEnv;
+    let sendStub;
+
+    function buildProcessor(extraConfig, queueConfig, done) {
+        const qp = new QueueProcessor(null, null, null, {
+            destinations: [
+                {
+                    resource: 'destId',
+                    host: 'external-kafka-host',
+                },
+            ],
+            ...extraConfig,
+        }, 'destId', null);
+        qp.bnConfigManager = {
+            setConfig: () => {},
+            getConfig: (bucket, cb) => cb(null, {
+                bucket: 'mybucket',
+                notificationConfiguration: { queueConfig },
+            }),
+        };
+        qp._setupDestination('kafka', err => {
+            if (err) {
+                return done(err);
+            }
+            sendStub = sinon.stub().callsFake((messages, cb) => cb());
+            qp._destination._notificationProducer = { send: sendStub };
+            return done(null, qp);
+        });
+    }
+
+    beforeEach(() => {
+        savedEnv = {};
+        envNames.forEach(name => {
+            savedEnv[name] = process.env[name];
+            delete process.env[name];
+        });
+    });
+
+    afterEach(() => {
+        sinon.restore();
+        envNames.forEach(name => {
+            if (savedEnv[name] === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = savedEnv[name];
+            }
+        });
+    });
+
+    it('should send for a tenant rule named like the destination when the switch is off', done => {
+        buildProcessor({}, [tenantRule], (err, qp) => {
+            assert.ifError(err);
+            qp.processKafkaEntry(kafkaEntry, err => {
+                assert.ifError(err);
+                sinon.assert.calledOnce(sendStub);
+                done();
+            });
+        });
+    });
+
+    it('should skip a tenant rule named like the destination when the switch is on', done => {
+        buildProcessor({ skipTenantRules: true }, [tenantRule], (err, qp) => {
+            assert.ifError(err);
+            qp.processKafkaEntry(kafkaEntry, err => {
+                assert.ifError(err);
+                sinon.assert.notCalled(sendStub);
+                done();
+            });
+        });
+    });
+
+    it('should match the global rule behind a skipped tenant rule of the same name', done => {
+        buildProcessor({ skipTenantRules: true }, [tenantRule, globalRule], (err, qp) => {
+            assert.ifError(err);
+            qp.processKafkaEntry(kafkaEntry, err => {
+                assert.ifError(err);
+                sinon.assert.calledOnce(sendStub);
+                const message = JSON.parse(sendStub.args[0][0][0].message);
+                assert.strictEqual(message.Records[0].s3.configurationId, 'global');
+                done();
+            });
+        });
+    });
+});

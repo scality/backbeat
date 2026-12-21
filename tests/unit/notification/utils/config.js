@@ -553,3 +553,40 @@ describe('Notification configuration util', () => {
         });
     });
 });
+
+describe('filterRulesByDestination', () => {
+    const rules = [
+        // global
+        { id: 'global', queueArn: 'arn:scality:bucketnotif:::destination1' },
+        // tenant
+        { id: 'tenant', queueArn: 'arn:scality:bucketnotif::123456789012:destination1' },
+        // account field holds 5 digits: still an account, so dropped
+        { id: 'short-account', queueArn: 'arn:scality:bucketnotif::12345:destination1' },
+        // 5 fields only: the name sits where the account field would be, so
+        // the account field is not empty
+        { id: 'five-fields', queueArn: 'arn:scality:bucketnotif::destination1' },
+        // other prefix, empty account field: kept like a global rule
+        { id: 'other-prefix', queueArn: 'arn:aws:sqs:::destination1' },
+        // global, other name
+        { id: 'other-name', queueArn: 'arn:scality:bucketnotif:::destination2' },
+        // bare name: fewer than 5 fields has no account field, so the name
+        // compare decides
+        { id: 'bare-name', queueArn: 'destination1' },
+    ];
+
+    [false, undefined].forEach(skipTenantRules => {
+        it('should give the same rules as before when the switch is off ' +
+            `(${skipTenantRules})`, () => {
+            const expected = rules.filter(c => c.queueArn.split(':').pop() === 'destination1');
+            const result = notifConfUtil.filterRulesByDestination(rules, 'destination1', skipTenantRules);
+            assert.deepStrictEqual(result, expected);
+            assert.deepStrictEqual(result.map(c => c.id),
+                ['global', 'tenant', 'short-account', 'five-fields', 'other-prefix', 'bare-name']);
+        });
+    });
+
+    it('should drop each rule whose ARN has an account field when the switch is on', () => {
+        const result = notifConfUtil.filterRulesByDestination(rules, 'destination1', true);
+        assert.deepStrictEqual(result.map(c => c.id), ['global', 'other-prefix', 'bare-name']);
+    });
+});
