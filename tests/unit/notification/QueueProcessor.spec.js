@@ -1,6 +1,7 @@
 const assert = require('assert');
 const async = require('async');
 const sinon = require('sinon');
+const { Logger } = require('werelogs');
 
 const QueueProcessor = require(
     '../../../extensions/notification/queueProcessor/QueueProcessor');
@@ -794,5 +795,51 @@ describe('notification QueueProcessor skipTenantRules', () => {
                 done();
             });
         });
+    });
+});
+
+describe('notification QueueProcessor startup line', () => {
+    const envNames = [
+        'EXTENSIONS_NOTIFICATION_SKIP_TENANT_RULES',
+        'BACKBEAT_CONFIG_OVERRIDES',
+    ];
+    let savedEnv;
+
+    beforeEach(() => {
+        savedEnv = {};
+        envNames.forEach(name => {
+            savedEnv[name] = process.env[name];
+            delete process.env[name];
+        });
+    });
+
+    afterEach(() => {
+        sinon.restore();
+        envNames.forEach(name => {
+            if (savedEnv[name] === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = savedEnv[name];
+            }
+        });
+    });
+
+    it('should log the switch source once when the switch is on', () => {
+        // werelogs exports Logger as a bound function with no prototype, so the
+        // spy goes on the prototype of the instances that it builds
+        const infoSpy = sinon.spy(Object.getPrototypeOf(new Logger('x')), 'info');
+        new QueueProcessor(null, null, null, {
+            destinations: [
+                {
+                    resource: 'destId',
+                    host: 'external-kafka-host',
+                },
+            ],
+            skipTenantRules: true,
+        }, 'destId', null);
+        const lines = infoSpy.getCalls()
+            .filter(call => call.args[0] === 'notification skipTenantRules switch is on');
+        assert.strictEqual(lines.length, 1);
+        assert.deepStrictEqual(lines[0].args[1], { source: 'config file' });
     });
 });

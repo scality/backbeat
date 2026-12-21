@@ -899,3 +899,49 @@ describe('NotificationQueuePopulator skipTenantRules ::', () => {
         assert.strictEqual(publishing.args[1].matchingConfig.id, 'global');
     });
 });
+
+describe('NotificationQueuePopulator startup line ::', () => {
+    const envNames = [
+        'EXTENSIONS_NOTIFICATION_SKIP_TENANT_RULES',
+        'BACKBEAT_CONFIG_OVERRIDES',
+    ];
+    let savedEnv;
+
+    beforeEach(() => {
+        savedEnv = {};
+        envNames.forEach(name => {
+            savedEnv[name] = process.env[name];
+            delete process.env[name];
+        });
+    });
+
+    afterEach(() => {
+        sinon.restore();
+        envNames.forEach(name => {
+            if (savedEnv[name] === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = savedEnv[name];
+            }
+        });
+    });
+
+    it('should log the switch source once when the switch is on', () => {
+        const infoSpy = sinon.spy(logger, 'info');
+        const bnConfigManager = new NotificationConfigManager({
+            mongoConfig,
+            bucketMetastore: '__metastore',
+            maxCachedConfigs: 1000,
+            logger,
+        });
+        new NotificationQueuePopulator({
+            config: { ...notificationConfig, skipTenantRules: true },
+            bnConfigManager,
+            logger,
+        });
+        const lines = infoSpy.getCalls()
+            .filter(call => call.args[0] === 'notification skipTenantRules switch is on');
+        assert.strictEqual(lines.length, 1);
+        assert.deepStrictEqual(lines[0].args[1], { source: 'config file' });
+    });
+});
