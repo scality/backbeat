@@ -4,7 +4,12 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { Config } = require('../../../lib/Config');
+const sinon = require('sinon');
+
+const singleton = require('../../../lib/Config');
+const QueuePopulator = require('../../../lib/queuePopulator/QueuePopulator');
+
+const { Config } = singleton;
 const fixture = require('../lib/config/config.json');
 
 // the variables that a test of the extension reads or changes
@@ -145,7 +150,29 @@ function buildRule({ arn = tenantArn, events = ['s3:ObjectCreated:*'], id = 'rul
     return rule;
 }
 
+/**
+ * Makes the Config singleton answer `getConfigFileField` from another Config,
+ * so the startup line of the populator reads the file that the test wrote.
+ * The `sinon.restore()` of the test removes the stub.
+ *
+ * @param {Config} config - the Config that answers
+ * @returns {undefined}
+ */
+function stubConfigFile(config) {
+    sinon.stub(singleton, 'getConfigFileField').callsFake(fieldPath => config.getConfigFileField(fieldPath));
+}
+
+/**
+ * @param {Object} extConfigs - extension configs, by extension name
+ * @returns {QueuePopulator} a populator on the `bucketd` log source
+ */
+function buildPopulator(extConfigs) {
+    return new QueuePopulator({}, {}, { logSource: 'bucketd' }, null, null, null, null, extConfigs);
+}
+
 module.exports = {
+    stubConfigFile,
+    buildPopulator,
     tenantArn,
     globalArn,
     buildRule,
