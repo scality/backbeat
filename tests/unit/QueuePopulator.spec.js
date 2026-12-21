@@ -415,7 +415,7 @@ describe('QueuePopulator', () => {
         });
     });
 
-    describe('log source check', () => {
+    describe('start checks', () => {
         const block = { s3BucketNotification: { topic: 'topic' } };
         let clock;
 
@@ -485,6 +485,36 @@ describe('QueuePopulator', () => {
 
         it('should open the extension on bucketd', done => {
             const populator = buildStubbedPopulator('bucketd', block);
+            populator.open(err => {
+                assert.ifError(err);
+                sinon.assert.calledOnce(populator._setupLogSources);
+                done();
+            });
+        });
+
+        it('should refuse the extension beside the notification extension', done => {
+            const populator = buildStubbedPopulator('bucketd', { notification: {}, ...block });
+            // the legacy class asserts that it gets a store
+            populator._setupNotificationConfigManager.callsFake(cb => {
+                populator.bnConfigManager = {};
+                cb();
+            });
+            populator.open(err => {
+                assert(err, 'open should fail');
+                assert(err.is.NotImplemented);
+                assert(err.description.includes('s3BucketNotification and notification'));
+                sinon.assert.notCalled(populator._setupLogSources);
+                sinon.assert.notCalled(populator._setupExtensions);
+                done();
+            });
+        });
+
+        it('should open the notification extension alone', done => {
+            const populator = buildStubbedPopulator('bucketd', { notification: {} });
+            populator._setupNotificationConfigManager.callsFake(cb => {
+                populator.bnConfigManager = {};
+                cb();
+            });
             populator.open(err => {
                 assert.ifError(err);
                 sinon.assert.calledOnce(populator._setupLogSources);
