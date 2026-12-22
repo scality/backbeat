@@ -196,15 +196,18 @@ function buildBucketdBucketEntry({ bucket, rules, type = 'put' }) {
  * @param {Object|string} [params.value] - object record, or the string of the value
  * @param {string} [params.type] - `put` or `del`
  * @param {Object} [params.overheadFields] - overhead fields of the entry
+ * @param {{ offset: number, entryIndex: number }} [params.logPosition] - position of the
+ * entry in the log
  * @returns {Object} the log entry
  */
-function buildObjectEntry({ bucket, key, value = {}, type = 'put', overheadFields }) {
+function buildObjectEntry({ bucket, key, value = {}, type = 'put', overheadFields, logPosition }) {
     return {
         type,
         bucket,
         key,
         value: typeof value === 'string' ? value : JSON.stringify(value),
         overheadFields,
+        logPosition,
     };
 }
 

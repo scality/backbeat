@@ -10,8 +10,15 @@ const {
 } = require('./utils');
 
 const { mpuBucketPrefix } = require('@scality/arsenal').constants;
+const { ZenkoMetrics } = require('@scality/arsenal').metrics;
 
 const startupLine = 's3BucketNotification switch is on';
+const eventsRead = 's3_bucket_notification_populator_events_total';
+const eventsPublished = 's3_bucket_notification_populator_published_total';
+
+// the registry is shared, so a test compares a value with its own start
+const valueOf = async name => (await ZenkoMetrics.getMetric(name).get()).values[0].value;
+const readCounters = async () => ({ read: await valueOf(eventsRead), published: await valueOf(eventsPublished) });
 
 function buildLogger() {
     return { info: sinon.spy(), error: sinon.spy(), debug: sinon.spy(), warn: sinon.spy(), trace: sinon.spy() };
@@ -207,6 +214,8 @@ describe('S3BucketNotificationQueuePopulator', () => {
                 const setConfig = sinon.spy(ext._ruleStore, 'setConfig');
                 const removeConfig = sinon.spy(ext._ruleStore, 'removeConfig');
                 const processObject = sinon.spy(ext, '_processObjectEntry');
+                const getConfig = sinon.spy(ext._ruleStore, 'getConfig');
+                const before = await readCounters();
                 const entry = key === undefined
                     ? bucketEntry(`${mpuBucketPrefix}b1`, [buildRule()])
                     : buildObjectEntry({ bucket: `${mpuBucketPrefix}b1`, key });
@@ -214,6 +223,8 @@ describe('S3BucketNotificationQueuePopulator', () => {
                 sinon.assert.notCalled(setConfig);
                 sinon.assert.notCalled(removeConfig);
                 sinon.assert.notCalled(processObject);
+                sinon.assert.notCalled(getConfig);
+                assert.deepStrictEqual(await readCounters(), before);
             });
         });
 
@@ -243,16 +254,160 @@ describe('S3BucketNotificationQueuePopulator', () => {
                 sinon.assert.calledOnce(logger.error);
             });
         });
+    });
 
-        it('should leave an object entry alone', async () => {
-            await setup();
-            const setConfig = sinon.spy(ext._ruleStore, 'setConfig');
-            const removeConfig = sinon.spy(ext._ruleStore, 'removeConfig');
-            const publish = sinon.spy(ext, 'publish');
-            await filter(buildObjectEntry({ bucket: 'b1', key: 'k1', value: { 'content-length': 1 } }));
-            sinon.assert.notCalled(setConfig);
-            sinon.assert.notCalled(removeConfig);
-            sinon.assert.notCalled(publish);
+    describe('object entries', () => {
+        const topic = 'test-topic';
+        const tp = '00-abcdef1234567890abcdef1234567890-1234567890abcdef-01';
+        const ts = 'congo=t61rcWkgMzE';
+        const logPosition = { offset: 1234, entryIndex: 1 };
+        const objectValue = {
+            'originOp': 's3:ObjectCreated:Put',
+            'dataStoreName': 'us-east-1',
+            'content-length': 5,
+            'last-modified': '2026-01-01T00:00:00.000Z',
+            'md-model-version': 5,
+            'traceContext': { traceparent: tp, tracestate: ts },
+        };
+        let PopulatorClass;
+        let ext;
+        let logger;
+        let rules;
+        let batch;
+
+        before(() => {
+            PopulatorClass = require('../../../extensions/s3BucketNotification')
+                .queuePopulatorExtension();
+        });
+
+        const filter = entry => new Promise(resolve => ext.filterAsync(entry, err => resolve(err)));
+        const entryOf = (overrides = {}) => buildObjectEntry({
+            bucket: 'b1', key: 'k1', value: objectValue, logPosition, ...overrides,
+        });
+        const rulesOf = queueConfig => ({ bucket: 'b1', notificationConfiguration: { queueConfig } });
+        const published = () => (batch[topic] || []);
+
+        beforeEach(() => {
+            stubConfigFile(buildConfig({ block: {} }));
+            logger = buildLogger();
+            // the rule copy is a fake, so no ZooKeeper is needed
+            rules = { getConfig: sinon.stub().returns(rulesOf([buildRule()])) };
+            ext = new PopulatorClass({ config: { topic }, logger, zkClient: null });
+            ext._ruleStore = rules;
+            // a real batch, so a publish call outside it fails the test
+            batch = {};
+            ext.setBatch(batch);
+        });
+
+        afterEach(() => {
+            ext?.unsetBatch();
+            ext = null;
+            batch = null;
+        });
+
+        it('should publish one message for an entry that matches a tenant rule', async () => {
+            const before = await readCounters();
+            assert.strictEqual(await filter(entryOf()), undefined);
+            assert.strictEqual(published().length, 1);
+            const [item] = published();
+            assert.strictEqual(item.key, encodeURIComponent(`${tenantArn}/b1/k1`));
+            assert.deepStrictEqual(item.headers, [{ traceparent: tp }, { tracestate: ts }]);
+            assert.deepStrictEqual(JSON.parse(item.message), {
+                bucket: 'b1',
+                key: 'k1',
+                eventType: 's3:ObjectCreated:Put',
+                versionId: null,
+                dateTime: '2026-01-01T00:00:00.000Z',
+                region: 'us-east-1',
+                size: '5',
+                schemaVersion: '5',
+                destinationArn: tenantArn,
+                configurationId: 'rule1',
+                envelopeVersion: 1,
+                sequencer: '00000000000004D200000001',
+            });
+            const after = await readCounters();
+            assert.strictEqual(after.read, before.read + 1);
+            assert.strictEqual(after.published, before.published + 1);
+        });
+
+        it('should publish nothing when no tenant rule matches', async () => {
+            rules.getConfig.returns(rulesOf([buildRule({ arn: globalArn })]));
+            const before = await readCounters();
+            assert.strictEqual(await filter(entryOf()), undefined);
+            assert.strictEqual(published().length, 0);
+            const after = await readCounters();
+            assert.strictEqual(after.read, before.read + 1);
+            assert.strictEqual(after.published, before.published);
+        });
+
+        const unsupportedEvent = 's3:ObjectCreated:Unknown';
+        // the event falls under the wildcard of the rule, so only the supported events check drops it
+        [
+            ['a shadowed master', { value: { ...objectValue, versionId: 'v1' } }],
+            ['an overhead event type that is not supported', { overheadFields: { originOp: unsupportedEvent } }],
+            ['an event type outside the supported events', { value: { ...objectValue, originOp: unsupportedEvent } }],
+        ].forEach(([name, overrides]) => {
+            it(`should skip an entry with ${name}`, async () => {
+                const before = await readCounters();
+                assert.strictEqual(await filter(entryOf(overrides)), undefined);
+                assert.strictEqual(published().length, 0);
+                const after = await readCounters();
+                assert.strictEqual(after.read, before.read + 1);
+                assert.strictEqual(after.published, before.published);
+            });
+        });
+
+        it('should use the delete event type for a delete with no event type', async () => {
+            const value = { ...objectValue };
+            delete value.originOp;
+            const overheadFields = { versionId: '0000123', commitTimestamp: '2026-01-02T00:00:00.000Z' };
+            rules.getConfig.returns(rulesOf([buildRule({ events: ['s3:ObjectRemoved:*'] })]));
+            const before = await readCounters();
+            assert.strictEqual(await filter(entryOf({ type: 'del', value, overheadFields })), undefined);
+            assert.strictEqual(published().length, 1);
+            const message = JSON.parse(published()[0].message);
+            assert.strictEqual(message.eventType, 's3:ObjectRemoved:Delete');
+            assert.strictEqual(message.versionId, overheadFields.versionId);
+            assert.strictEqual(message.dateTime, overheadFields.commitTimestamp);
+            const after = await readCounters();
+            assert.strictEqual(after.read, before.read + 1);
+            assert.strictEqual(after.published, before.published + 1);
+        });
+
+        it('should publish nothing for a put with no event type', async () => {
+            rules.getConfig.returns(rulesOf([buildRule({ events: ['s3:ObjectRemoved:*'] })]));
+            assert.strictEqual(await filter(entryOf({ value: { ...objectValue, originOp: undefined } })), undefined);
+            assert.strictEqual(published().length, 0);
+        });
+
+        it('should key the message by destination, bucket and object', async () => {
+            const versionKey = `k1${String.fromCharCode(0)}0000123`;
+            await filter(entryOf({ key: versionKey, value: { ...objectValue, versionId: '0000123' } }));
+            assert.strictEqual(published().length, 1);
+            assert.strictEqual(decodeURIComponent(published()[0].key), `${tenantArn}/b1/k1`);
+            assert.strictEqual(JSON.parse(published()[0].message).versionId, '0000123');
+        });
+
+        it('should let an error of the callback escape and call it once', () => {
+            const failure = new Error('callback failed');
+            const cb = sinon.stub().throws(failure);
+            assert.throws(() => ext.filterAsync(entryOf(), cb), failure);
+            sinon.assert.calledOnce(cb);
+        });
+
+        it('should publish nothing and pass an error when the entry has no log position', async () => {
+            const before = await readCounters();
+            const cb = sinon.spy();
+            ext.filterAsync(entryOf({ logPosition: undefined }), cb);
+            sinon.assert.calledOnce(cb);
+            const [err] = cb.firstCall.args;
+            assert(err && err.is.InternalError);
+            sinon.assert.calledOnce(logger.error);
+            assert.strictEqual(published().length, 0);
+            const after = await readCounters();
+            assert.strictEqual(after.read, before.read + 1);
+            assert.strictEqual(after.published, before.published);
         });
     });
 });
