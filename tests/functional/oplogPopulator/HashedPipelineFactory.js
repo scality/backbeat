@@ -103,6 +103,18 @@ describe('HashedPipelineFactory', function () {
         );
     });
 
+    it('should exclude the internal collections', async () => {
+        const internal = ['mpuShadowBucketfoo', '__日本', '__usersbucket'];
+        const user = ['mpuShadowBucke', 'mpushadowbucketx', 'my__bucket', 'é__b', '日本語バケット'];
+        for (const name of [...internal, ...user]) {
+            await db.collection(name).insertOne({ _id: 'key', value: { key: 'key' } });
+        }
+
+        const names = (await collect(streams, user.length, 30000)).flat().map(event => event.ns.coll);
+
+        assert.deepStrictEqual(names.sort(), [...user].sort());
+    });
+
     it('should spread the objects of one bucket over all connectors', async () => {
         const coll = db.collection('hashed-hot-bucket');
         const nbObjects = 30;

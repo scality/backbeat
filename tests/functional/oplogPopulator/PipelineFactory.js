@@ -4,6 +4,7 @@ const { DbPrefixes, VersionId } = require('@scality/arsenal').versioning.Version
 
 const testConfig = require('../../config.json');
 const MultipleBucketsPipelineFactory = require('../../../extensions/oplogPopulator/pipeline/MultipleBucketsPipelineFactory');
+const WildcardPipelineFactory = require('../../../extensions/oplogPopulator/pipeline/WildcardPipelineFactory');
 const { transformKey } = require('../../../lib/util/entry');
 const { extractBaseKey } = require('../../../lib/util/versioning');
 
@@ -40,6 +41,35 @@ describe('PipelineFactory', function () {
             await collection.drop().catch(() => {});
         }
         await client.close();
+    });
+
+    it('should exclude the internal collections from the wildcard pipeline', async () => {
+        const internal = ['__metastore', 'mpuShadowBucketfoo', '__日本'];
+        const user = ['mpuShadowBucke', 'mpushadowbucketx', 'my__bucket', 'é__b', 'bucket'];
+        const watchDb = client.db('pipelineExclusionTest');
+        await watchDb.dropDatabase();
+        const { operationTime } = await watchDb.command({ ping: 1 });
+        const pipeline = new WildcardPipelineFactory(0).getPipeline();
+        const stream = watchDb.watch(pipeline, { startAtOperationTime: operationTime });
+        try {
+            // the internal collections come first: any of them getting through
+            // would take the place of a user collection
+            for (const name of [...internal, ...user]) {
+                await watchDb.collection(name).insertOne({ _id: 'key' });
+            }
+            const names = [];
+            const deadline = Date.now() + 20000;
+            while (names.length < user.length && Date.now() < deadline) {
+                const event = await stream.tryNext();
+                if (event) {
+                    names.push(event.ns.coll);
+                }
+            }
+            assert.deepStrictEqual(names, user);
+        } finally {
+            await stream.close();
+            await watchDb.dropDatabase();
+        }
     });
 
     describe('fullDocument path (insert/replace events)', () => {
