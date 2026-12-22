@@ -86,14 +86,20 @@ class PipelineFactory {
         if (this._locationStrippingBytesThreshold > 0) {
             pipeline.push({
                 $set: {
-                    'fullDocument.value.location': {
+                    fullDocument: {
                         $cond: {
                             if: { $gte: ['$fullDocument.value.content-length', this._locationStrippingBytesThreshold] },
-                            then: '$$REMOVE',
-                            else: '$fullDocument.value.location',
+                            then: {
+                                $setField: {
+                                    field: 'value',
+                                    input: '$fullDocument',
+                                    value: { $unsetField: { field: 'location', input: '$fullDocument.value' } },
+                                },
+                            },
+                            else: '$fullDocument',
                         },
                     },
-                    'updateDescription.updatedFields.value.location': {
+                    updateDescription: {
                         $cond: {
                             if: {
                                 $gte: [
@@ -101,8 +107,25 @@ class PipelineFactory {
                                     this._locationStrippingBytesThreshold,
                                 ],
                             },
-                            then: '$$REMOVE',
-                            else: '$updateDescription.updatedFields.value.location',
+                            then: {
+                                $setField: {
+                                    field: 'updatedFields',
+                                    input: '$updateDescription',
+                                    value: {
+                                        $setField: {
+                                            field: 'value',
+                                            input: '$updateDescription.updatedFields',
+                                            value: {
+                                                $unsetField: {
+                                                    field: 'location',
+                                                    input: '$updateDescription.updatedFields.value',
+                                                },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                            else: '$updateDescription',
                         },
                     },
                 },

@@ -2,6 +2,7 @@ const assert = require('assert');
 
 const HashedPipelineFactory = require('../../../../extensions/oplogPopulator/pipeline/HashedPipelineFactory');
 const MultipleBucketsPipelineFactory = require('../../../../extensions/oplogPopulator/pipeline/MultipleBucketsPipelineFactory');
+const locationStrippingStage = require('../../../utils/locationStrippingStage');
 
 describe('HashedPipelineFactory', () => {
     const factory = new HashedPipelineFactory(0);
@@ -22,7 +23,7 @@ describe('HashedPipelineFactory', () => {
         const pipeline = JSON.parse(new HashedPipelineFactory(100).getPipeline({ nbConnectors: 1, index: 0 }));
         assert.strictEqual(pipeline.length, 3);
         assert(pipeline[1].$addFields);
-        assert(pipeline[2].$set);
+        assert.deepStrictEqual(pipeline[2], locationStrippingStage(100));
     });
 
     it('should not adopt connectors as bucket lists', () => {

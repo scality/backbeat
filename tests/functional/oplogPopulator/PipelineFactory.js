@@ -79,6 +79,14 @@ describe('PipelineFactory', function () {
             assert.strictEqual(results.length, 1);
             assert.strictEqual(results[0].fullDocument.value.location, undefined);
         });
+
+        it('should not add a fullDocument to update-shaped docs', async () => {
+            const doc = { updateDescription: { updatedFields: { value: { 'content-length': 200 } } } };
+            await collection.insertOne(doc);
+            const results = await collection.aggregate([setStage]).toArray();
+            assert.strictEqual(results.length, 1);
+            assert(!('fullDocument' in results[0]));
+        });
     });
 
     describe('updateDescription path (update events)', () => {
@@ -129,6 +137,41 @@ describe('PipelineFactory', function () {
             const results = await collection.aggregate([setStage]).toArray();
             assert.strictEqual(results.length, 1);
             assert.strictEqual(results[0].updateDescription.updatedFields.value.location, undefined);
+        });
+
+        it('should not add an updateDescription to insert-shaped docs', async () => {
+            const doc = { fullDocument: { value: { 'content-length': 200 } } };
+            await collection.insertOne(doc);
+            const results = await collection.aggregate([setStage]).toArray();
+            assert.strictEqual(results.length, 1);
+            assert(!('updateDescription' in results[0]));
+        });
+
+        it('should not add a value to the update of a single field', async () => {
+            const changeDb = client.db('pipelineStrippingTest', { ignoreUndefined: true });
+            await changeDb.dropDatabase();
+            const { operationTime } = await changeDb.command({ ping: 1 });
+            const pipeline = JSON.parse(new MultipleBucketsPipelineFactory(THRESHOLD).getPipeline(['bucket']));
+            const stream = changeDb.watch(pipeline, { startAtOperationTime: operationTime });
+            try {
+                const bucket = changeDb.collection('bucket');
+                await bucket.insertOne({ _id: 'obj', value: { 'key': 'obj', 'content-length': 200 } });
+                await bucket.updateOne({ _id: 'obj' }, { $set: { 'value.deleted': true } });
+                const events = [];
+                const deadline = Date.now() + 20000;
+                while (events.length < 2 && Date.now() < deadline) {
+                    const event = await stream.tryNext();
+                    if (event) {
+                        events.push(event);
+                    }
+                }
+                assert.strictEqual(events.length, 2);
+                assert.deepStrictEqual(events[1].updateDescription.updatedFields, { 'value.deleted': true });
+                assert(!('fullDocument' in events[1]));
+            } finally {
+                await stream.close();
+                await changeDb.dropDatabase();
+            }
         });
     });
 
