@@ -913,6 +913,90 @@
   resolved "https://registry.yarnpkg.com/@nodable/entities/-/entities-3.1.0.tgz#2ab366e0e607fdef8d65c5d84c58d191812bbd4b"
   integrity sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ==
 
+"@node-rs/crc32-android-arm-eabi@1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32-android-arm-eabi/-/crc32-android-arm-eabi-1.10.8.tgz#2990ad03cd5ac0a3aca7771d3e7519fb7266e811"
+  integrity sha512-Ed2P9uQAOlOSveuPKSlmCctcZ73+9VIBTD84F8MjfKU26q33Y0hYlcl9vlzfc9UQX7LLMGEZhOuU1xxYtx49tg==
+
+"@node-rs/crc32-android-arm64@1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32-android-arm64/-/crc32-android-arm64-1.10.8.tgz#6f6fe72c606cfd1ec38edb67d89139ba9543972a"
+  integrity sha512-gvEOdU8tkSwK2McdlMeXDoyqtvJFPYShNopJtGaGMNoltN5EzFOsM/7XKF3rk9JLQ9GnZHQrCxur0Cksonow2A==
+
+"@node-rs/crc32-darwin-arm64@1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32-darwin-arm64/-/crc32-darwin-arm64-1.10.8.tgz#61b34b0f0ee33543daa3f676b8cd7ad6e4508827"
+  integrity sha512-ylDspj/s3i+FCdTGoLZtOBsbR2PvAsI5taJDE5Pl7kDgeKX7IywdAYQtkh2orvTs0RqCjcnIBxrCDI/O/r+z1g==
+
+"@node-rs/crc32-darwin-x64@1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32-darwin-x64/-/crc32-darwin-x64-1.10.8.tgz#a2d96e518d99dcfe8fc761a105388b14fcbc9483"
+  integrity sha512-DVTORLWomcx7F0CxQxlfBszAcMh8IkNGx/hgYHQ4iDnuf/uVjhs7l1hoVBghPymdFxP129+I/+b1WoQBbTJzaQ==
+
+"@node-rs/crc32-freebsd-x64@1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32-freebsd-x64/-/crc32-freebsd-x64-1.10.8.tgz#c8c0b91c0fda37e983f63373648f331c2e5528e6"
+  integrity sha512-ZzuW7RS9VFy7zD64YUFI2dK6tJrlAFfe1NBuNx/ouKZ6SK+NHW5F8hxZNrZCkv2XB7QyZk9wZ53oJ20PKylQTw==
+
+"@node-rs/crc32-linux-arm-gnueabihf@1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32-linux-arm-gnueabihf/-/crc32-linux-arm-gnueabihf-1.10.8.tgz#18a0b053559dbdbd58c3da1f0f841fef3cda723a"
+  integrity sha512-5/2kW7V4KMV3o37ApvcnF4Pk11luzLnd38kQZowVCw5D/xGlCByEQOODfJHX9pv0C+4hp+8Dosul06RODjPEUw==
+
+"@node-rs/crc32-linux-arm64-gnu@1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32-linux-arm64-gnu/-/crc32-linux-arm64-gnu-1.10.8.tgz#d00c93eeb26ea39cbeaecabc3f21c59c32e45caf"
+  integrity sha512-Vr1P3+WF+RsUVI8CNLiunl1vuzdpgTR1sf9PxgQFr3o//hh2KdqJeU4zZsFVTn+GbGZtqvRoba0wi8nKMzRLeg==
+
+"@node-rs/crc32-linux-arm64-musl@1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32-linux-arm64-musl/-/crc32-linux-arm64-musl-1.10.8.tgz#e75f3aa6ff57b19c793585135eb742b91c940313"
+  integrity sha512-eS8YXANJLBqdOzf5jCNVEXiDI4wjXVqQybaJextJJINvHhnhhOXPar8402GMagewOxGxYsy4C69G8rBIzqL4cg==
+
+"@node-rs/crc32-linux-x64-gnu@1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32-linux-x64-gnu/-/crc32-linux-x64-gnu-1.10.8.tgz#9e65689db16738002f86f0feaded90ef27c3fdcb"
+  integrity sha512-DFd0eV47MAykz4PQDcBSlEvY3CtXqPt2gkBpvPngCpOUoIJgEk9tKtPjEgUwLatMkvsy4fEvAg7gckGickOyEw==
+
+"@node-rs/crc32-linux-x64-musl@1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32-linux-x64-musl/-/crc32-linux-x64-musl-1.10.8.tgz#54d2a8d0e354a275b7538a082750d3ee1b40a1f9"
+  integrity sha512-U7fP8FjDQuOb61YoT8EoWDIJ9x40ZrCzM6OcAH1wqYiu9Z94U14S+i8KwTC7YorotGtICdYZ/APn1eI8vNne5w==
+
+"@node-rs/crc32-win32-arm64-msvc@1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32-win32-arm64-msvc/-/crc32-win32-arm64-msvc-1.10.8.tgz#23f2852e64ac43392faa962a51ee9f0d371376a9"
+  integrity sha512-VJezyT9OWnMPnArDR5ok0ARLemiL83LLNYh4MC++oHoLegqzyBllqNlO8fVp2PmczGkn+rfKkZbtG4w3MQ6BbQ==
+
+"@node-rs/crc32-win32-ia32-msvc@1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32-win32-ia32-msvc/-/crc32-win32-ia32-msvc-1.10.8.tgz#5766e8f2fa8b55b9d77cc7ed975d70af101394f5"
+  integrity sha512-01HooQK7WiG07/vvp0XzRnqSC5cvXvQ1MsQwlH9wwMWZ9qqHRO1j08cSeSt7DM4eALNisfX83bjqqrHzSKI9Iw==
+
+"@node-rs/crc32-win32-x64-msvc@1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32-win32-x64-msvc/-/crc32-win32-x64-msvc-1.10.8.tgz#a9a5926c10d145bdbdf1c8dbfd349e28a84060b9"
+  integrity sha512-4O6G7yme7s98LUGwiqW7q2QqYmWD2IRQvV+q7+S4vjkUWiXUMbP8QEPYP9cF2WEQSdXCkyDEqDW10zeUdniPRA==
+
+"@node-rs/crc32@^1.10.8":
+  version "1.10.8"
+  resolved "https://registry.yarnpkg.com/@node-rs/crc32/-/crc32-1.10.8.tgz#d9b3d081a9280ae67ff66c63b9362b793b28e3b8"
+  integrity sha512-gOYKFwkojSdWrSmreCcGocRcAXSpRkNZYxv6nscmtddSWBKVGypdMbfLxu5qgmymdaCNApajuwZblYEfs7HswA==
+  optionalDependencies:
+    "@node-rs/crc32-android-arm-eabi" "1.10.8"
+    "@node-rs/crc32-android-arm64" "1.10.8"
+    "@node-rs/crc32-darwin-arm64" "1.10.8"
+    "@node-rs/crc32-darwin-x64" "1.10.8"
+    "@node-rs/crc32-freebsd-x64" "1.10.8"
+    "@node-rs/crc32-linux-arm-gnueabihf" "1.10.8"
+    "@node-rs/crc32-linux-arm64-gnu" "1.10.8"
+    "@node-rs/crc32-linux-arm64-musl" "1.10.8"
+    "@node-rs/crc32-linux-x64-gnu" "1.10.8"
+    "@node-rs/crc32-linux-x64-musl" "1.10.8"
+    "@node-rs/crc32-win32-arm64-msvc" "1.10.8"
+    "@node-rs/crc32-win32-ia32-msvc" "1.10.8"
+    "@node-rs/crc32-win32-x64-msvc" "1.10.8"
+
 "@npmcli/agent@^3.0.0":
   version "3.0.0"
   resolved "https://registry.yarnpkg.com/@npmcli/agent/-/agent-3.0.0.tgz#1685b1fbd4a1b7bb4f930cbb68ce801edfe7aa44"
@@ -1308,6 +1392,38 @@
   version "0.11.0"
   resolved "https://registry.yarnpkg.com/@pkgjs/parseargs/-/parseargs-0.11.0.tgz#a77ea742fab25775145434eb1d2328cf5013ac33"
   integrity sha512-+1VkjdD0QBLPodGrJUeqarH8VAIvQODIbwh9XpP5Syisf7YoQgsJKPNFoqqLQlu+VQ/tVSshMR6loPMn8U+dPg==
+
+"@platformatic/dynamic-buffer@^0.6.0":
+  version "0.6.0"
+  resolved "https://registry.yarnpkg.com/@platformatic/dynamic-buffer/-/dynamic-buffer-0.6.0.tgz#f149bbee8ef5736981ab4214584237fb2dc1f3dd"
+  integrity sha512-EhSFuWB7UJ5rRu0BWHo7p/fkiNbPAR4WMTtxoLLy24LsjT4Zae3Z6q/rY+TT0sqhr8OKaveTbEwsceJobD2FOQ==
+  dependencies:
+    buffer "^6.0.3"
+
+"@platformatic/kafka@2.23.0":
+  version "2.23.0"
+  resolved "https://registry.yarnpkg.com/@platformatic/kafka/-/kafka-2.23.0.tgz#1e8524f2018d391bba25f0d9816b15b2fde3d505"
+  integrity sha512-IXCsysJJw0Wu8a225cv8pwyAp0v+HIPjvR/YCE2gN/wNRMsYYY+5sPfDNj58axX55aPEShTnh31WiE2X6L8X2Q==
+  dependencies:
+    "@platformatic/dynamic-buffer" "^0.6.0"
+    "@platformatic/wasm-utils" "^0.5.0"
+    ajv "^8.20.0"
+    ajv-draft-04 "^1.0.0"
+    avsc "^5.7.9"
+    debug "^4.4.3"
+    fastq "^1.20.3"
+    mnemonist "^0.40.5"
+    scule "^1.3.0"
+  optionalDependencies:
+    "@node-rs/crc32" "^1.10.8"
+    protobufjs "^8.8.0"
+
+"@platformatic/wasm-utils@^0.5.0":
+  version "0.5.0"
+  resolved "https://registry.yarnpkg.com/@platformatic/wasm-utils/-/wasm-utils-0.5.0.tgz#18e8181089ece32a44332dd3b1b53959b58bfa22"
+  integrity sha512-u3AYabIiZDvkxeP0IJw/bDqwH32+mFzDc7rwWYmywGakKM2Pez0MLTd+Eq1RHAQKc4sixZxmlSh0TDj80nnCsA==
+  dependencies:
+    "@platformatic/dynamic-buffer" "^0.6.0"
 
 "@protobufjs/aspromise@^1.1.1", "@protobufjs/aspromise@^1.1.2":
   version "1.1.2"
@@ -2358,7 +2474,7 @@ ajv@6.15.0, ajv@^6.14.0:
     json-schema-traverse "^0.4.1"
     uri-js "^4.2.2"
 
-ajv@^8.0.0, ajv@^8.17.1:
+ajv@^8.0.0, ajv@^8.17.1, ajv@^8.20.0:
   version "8.20.0"
   resolved "https://registry.yarnpkg.com/ajv/-/ajv-8.20.0.tgz#304b3636add88ba7d936760dd50ece006dea95f9"
   integrity sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==
@@ -2528,6 +2644,11 @@ available-typed-arrays@^1.0.7:
   integrity sha512-wvUjBtSGN7+7SjNpq/9M2Tg350UZD3q62IFZLbRAR1bSMlCo1ZaeW+BJ+D090e4hIIZLBcTDWe4Mh4jvUDajzQ==
   dependencies:
     possible-typed-array-names "^1.0.0"
+
+avsc@^5.7.9:
+  version "5.7.9"
+  resolved "https://registry.yarnpkg.com/avsc/-/avsc-5.7.9.tgz#8532cd47b2fbff95be4bc470c6780c258d86680a"
+  integrity sha512-yOA4wFeI7ET3v32Di/sUybQ+ttP20JHSW3mxLuNGeO0uD6PPcvLrIQXSvy/rhJOWU5JrYh7U4OHplWMmtAtjMg==
 
 aws-crt@^1.24.0, aws-crt@^1.31.0:
   version "1.33.3"
@@ -3819,6 +3940,13 @@ fast-xml-parser@^5.5.7, fast-xml-parser@^5.5.9:
     path-expression-matcher "^1.6.2"
     strnum "^2.4.2"
     xml-naming "^0.3.0"
+
+fastq@^1.20.3:
+  version "1.20.5"
+  resolved "https://registry.yarnpkg.com/fastq/-/fastq-1.20.5.tgz#0a8742de51011834efed8b09bc7eef03f5fc2419"
+  integrity sha512-+dv5giXJKX0KDuv811PTv40wzmuwvan6gane0VJdtiThfHRFUzPIKp+Q9e1kT/oanUDCgj7ppIp8X2E2JWt8KQ==
+  dependencies:
+    reusify "^1.0.4"
 
 "fcntl@github:scality/node-fcntl#0.3.1":
   version "0.3.1"
@@ -5544,6 +5672,13 @@ minizlib@^3.0.1, minizlib@^3.1.0:
   dependencies:
     minipass "^7.1.2"
 
+mnemonist@^0.40.5:
+  version "0.40.8"
+  resolved "https://registry.yarnpkg.com/mnemonist/-/mnemonist-0.40.8.tgz#09878aa7cb19ad8f6e75a95b7fd4e4b68d0da197"
+  integrity sha512-tebbu8e/W45Nz7USfGcmnHUiOcNsXa9Mow8eb0UPwOk3gu6grw0/2+SefXBJCgDQpE9mdn7dNUMJBra9mcRUVw==
+  dependencies:
+    obliterator "^2.0.4"
+
 mocha@^12.0.3:
   version "12.0.3"
   resolved "https://registry.yarnpkg.com/mocha/-/mocha-12.0.3.tgz#f3022f5684f5a8306323dd5ab4d0f881a90cd031"
@@ -5852,6 +5987,11 @@ object.values@^1.2.1:
     define-properties "^1.2.1"
     es-object-atoms "^1.0.0"
 
+obliterator@^2.0.4:
+  version "2.0.5"
+  resolved "https://registry.yarnpkg.com/obliterator/-/obliterator-2.0.5.tgz#031e0145354b0c18840336ae51d41e7d6d2c76aa"
+  integrity sha512-42CPE9AhahZRsMNslczq0ctAEtqk8Eka26QofnqC346BZdHDySk3LWka23LI7ULIw11NmltpiLagIq8gBozxTw==
+
 on-finished@~2.4.1:
   version "2.4.2"
   resolved "https://registry.yarnpkg.com/on-finished/-/on-finished-2.4.2.tgz#6932b04b95bf6a4828201db10af75fe5c9c38b73"
@@ -6127,6 +6267,13 @@ protobufjs@^7.5.5:
     "@types/node" ">=13.7.0"
     long "^5.3.2"
 
+protobufjs@^8.8.0:
+  version "8.8.1"
+  resolved "https://registry.yarnpkg.com/protobufjs/-/protobufjs-8.8.1.tgz#61668e88c4e6931fb3db0c8dfbf7019cb6516d91"
+  integrity sha512-d9e9179bjXSJdpJ3+R9fP8hzXsnKLyxTjHLG1dUzje8a27pPyXCe6PrcRtgx2rjoM3IZzHd2vAs+6J/BsO1k7Q==
+  dependencies:
+    long "^5.3.2"
+
 proxy-addr@~2.0.7:
   version "2.0.8"
   resolved "https://registry.yarnpkg.com/proxy-addr/-/proxy-addr-2.0.8.tgz#624e760fd8ab06b1b8320c2f8506d4422cf8e932"
@@ -6327,6 +6474,11 @@ retry@^0.12.0:
   resolved "https://registry.yarnpkg.com/retry/-/retry-0.12.0.tgz#1b42a6266a21f07421d1b0b54b7dc167b01c013b"
   integrity sha512-9LkiTwjUh6rT555DtE9rTX+BKByPfrMzEAtnlEtdEwr3Nkffwiihqe2bWADg+OQRjt9gl6ICdmB/ZFDCGAtSow==
 
+reusify@^1.0.4:
+  version "1.1.0"
+  resolved "https://registry.yarnpkg.com/reusify/-/reusify-1.1.0.tgz#0fe13b9522e1473f51b558ee796e08f11f9b489f"
+  integrity sha512-g6QUff04oZpHs0eG5p83rFLhHeV00ug/Yf9nZM6fLeUrPguBTkTQOdpAWWspMh55TZfVQDPaN3NQJfbVRAxdIw==
+
 run-applescript@^7.0.0:
   version "7.1.0"
   resolved "https://registry.yarnpkg.com/run-applescript/-/run-applescript-7.1.0.tgz#2e9e54c4664ec3106c5b5630e249d3d6595c4911"
@@ -6384,6 +6536,11 @@ sax@>=0.6.0, sax@^1.2.4:
   version "1.6.1"
   resolved "https://registry.yarnpkg.com/sax/-/sax-1.6.1.tgz#4c23cf608c0b693ab54b4b5888e92cfe977b9843"
   integrity sha512-42tBVwLWnaQvW5zc4HbZrTuWccECCZfBi92FDuwtqxasH+JbPB3/FOKb1m222K42R4WxuxzzMsTswfzgtSu64Q==
+
+scule@^1.3.0:
+  version "1.3.0"
+  resolved "https://registry.yarnpkg.com/scule/-/scule-1.3.0.tgz#6efbd22fd0bb801bdcc585c89266a7d2daa8fbd3"
+  integrity sha512-6FtHJEvt+pVMIB9IBY+IcCJ6Z5f1iQnytgyfKMhDKgmzYG+TeH/wx1y3l27rshSbLiSanrR9ffZDrEsmjlQF2g==
 
 "semver@2 || 3 || 4 || 5", semver@^5.5.0:
   version "5.7.2"
