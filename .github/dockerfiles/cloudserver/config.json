@@ -1,6 +1,8 @@
 {
     "port": 8000,
     "listenOn": [],
+    "internalPort": 8002,
+    "metricsPort": 8001,
     "replicationGroupId": "RG001",
     "restEndpoints": {
         "localhost": "us-east-1",
@@ -93,5 +95,12 @@
             "host": "localhost:6000"
         }
     ],
+    "notificationDestinationApi": {
+        "enabled": true,
+        "serviceUserArn": "arn:aws:iam::123456789012:root",
+        "bucketd": {
+            "bootstrap": ["metadata:9000"]
+        }
+    },
     "testingMode": true
 }

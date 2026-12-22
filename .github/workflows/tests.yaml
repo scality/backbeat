@@ -314,7 +314,8 @@ jobs:
       matrix:
         include:
           - profile: s3c
-            cloudserver_tag: '9.0.19'
+            # Image of the CloudServer epic, the only one with the record route
+            cloudserver_tag: '1c483242bb6a2a86424d9e16a946f05bfe1e2dbf'
             s3metadata: scality
             s3data: file
           - profile: mongo
