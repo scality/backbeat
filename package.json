@@ -54,6 +54,7 @@
     "@opentelemetry/instrumentation-http": "^0.223.0",
     "@opentelemetry/instrumentation-ioredis": "^0.71.0",
     "@opentelemetry/instrumentation-mongodb": "^0.76.0",
+    "@platformatic/kafka": "2.23.0",
     "@aws-sdk/client-iam": "^3.921.0",
     "@aws-sdk/client-s3": "^3.921.0",
     "@aws-sdk/client-sts": "^3.921.0",
