@@ -1,17 +1,39 @@
 'use strict';
 
-const { constants } = require('@scality/arsenal');
+const { constants, errors } = require('@scality/arsenal');
+const { traceHeadersFromEntry } = require('@scality/arsenal/build/lib/tracing').kafka;
 
 const QueuePopulatorExtension = require('../../lib/queuePopulator/QueuePopulatorExtension');
 const NotificationConfigManager = require('../notification/NotificationConfigManager');
 const config = require('../../lib/Config');
 const safeJsonParse = require('../../lib/util/safeJsonParse');
-const { ruleStoreConcurrency } = require('./constants');
-const { isBucketdBucketEntry, readBucketRules } = require('./logEntry');
+const { extractBaseKey, isShadowedMaster } = require('../../lib/util/versioning');
+const { addLogAttributes } = require('../notification/utils/message');
+const { deleteEvent, eventMessageProperty } = require('../notification/constants');
+const { envelopeVersion, ruleStoreConcurrency } = require('./constants');
+const {
+    isBucketdBucketEntry, readBucketRules, formatSequencer, getVersionId, getEventDateTime,
+} = require('./logEntry');
+const { resolveTenantRule } = require('./resolveTenantRule');
+const { S3BucketNotificationMetrics } = require('./S3BucketNotificationMetrics');
 const { findSwitchSource } = require('./switchSource');
 const { isTenantRule } = require('./tenantRule');
 
-const { mpuBucketPrefix } = constants;
+const { mpuBucketPrefix, supportedNotificationEvents } = constants;
+
+/**
+ * Builds the key that orders the messages of one object for one destination:
+ * the messages of an object and a destination go to one partition, so a
+ * receiver sees them in the order of the log.
+ *
+ * @param {string} destinationArn - ARN of the destination of the rule
+ * @param {string} bucket - bucket of the object
+ * @param {string} objectKey - key of the object, without the version part
+ * @returns {string} the key
+ */
+function partitionKey(destinationArn, bucket, objectKey) {
+    return `${destinationArn}/${bucket}/${objectKey}`;
+}
 
 class S3BucketNotificationQueuePopulator extends QueuePopulatorExtension {
     /**
@@ -79,8 +101,63 @@ class S3BucketNotificationQueuePopulator extends QueuePopulatorExtension {
         }
     }
 
-    // filled by the step that publishes the events of objects
-    _processObjectEntry() {}
+    /**
+     * Publishes the event of an object entry to the destination of the first
+     * tenant rule that matches. It runs inside the filter, so the batch of
+     * the log reader is active.
+     *
+     * @param {Object} entry - log entry
+     * @param {Object} value - parsed value of the entry
+     * @returns {undefined}
+     * @throws {Error} InternalError when the entry has no usable log position
+     */
+    _processObjectEntry(entry, value) {
+        const { bucket, key, type, overheadFields } = entry;
+        S3BucketNotificationMetrics.onEventRead(this.log);
+        if (isShadowedMaster(key, value)) {
+            return;
+        }
+        // a delete can carry the event type in the overhead fields, which wins over the value
+        let eventType = overheadFields?.[eventMessageProperty.eventType] ||
+            value[eventMessageProperty.eventType];
+        if (eventType === undefined && type === 'del') {
+            eventType = deleteEvent;
+        }
+        if (!supportedNotificationEvents.has(eventType)) {
+            return;
+        }
+        const event = {
+            bucket,
+            key: extractBaseKey(key),
+            eventType,
+            versionId: getVersionId(value, overheadFields),
+            dateTime: getEventDateTime(value, overheadFields),
+        };
+        const rule = resolveTenantRule(this._ruleStore.getConfig(bucket), event);
+        if (!rule) {
+            return;
+        }
+        // a receiver cannot order or deduplicate a message that has no sequencer, so an entry
+        // with no usable position stops the batch before anything is published
+        const sequencer = formatSequencer(entry.logPosition);
+        if (sequencer === undefined) {
+            throw errors.InternalError.customizeDescription('no log position for the entry');
+        }
+        const message = {
+            ...addLogAttributes(value, event),
+            destinationArn: rule.queueArn,
+            configurationId: rule.id,
+            envelopeVersion,
+            sequencer,
+        };
+        this.log.debug('publishing tenant event', {
+            bucket, key: event.key, versionId: event.versionId, eventType,
+            destinationArn: rule.queueArn, configurationId: rule.id, sequencer,
+        });
+        this.publish(this.extConfig.topic, partitionKey(rule.queueArn, bucket, event.key),
+            JSON.stringify(message), undefined, traceHeadersFromEntry(value));
+        S3BucketNotificationMetrics.onEventPublished(this.log);
+    }
 
     /**
      * Reads one entry of the metadata log.
@@ -112,7 +189,14 @@ class S3BucketNotificationQueuePopulator extends QueuePopulatorExtension {
             return cb();
         }
         if (key && value !== null && typeof value === 'object') {
-            this._processObjectEntry(entry, value);
+            try {
+                this._processObjectEntry(entry, value);
+            } catch (err) {
+                this.log.error('could not process object entry', {
+                    bucket, key, logPosition: entry.logPosition, error: err,
+                });
+                return cb(err);
+            }
         }
         return cb();
     }
