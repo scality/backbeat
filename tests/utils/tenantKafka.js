@@ -22,6 +22,11 @@ const PORTS = Object.freeze({
     saslSsl: 19093,
     saslPlain: 19094,
     mtls: 19095,
+    reauth: 19096,
+    proxied: 19097,
+    // Not a listener: the port of the test proxy, which the PROXIED listener
+    // advertises, so that a client that connects there ends at the proxy.
+    proxy: 19098,
 });
 // What the tests make on the broker has this prefix in its name, so that the
 // sweep finds what a killed run left.
@@ -149,6 +154,17 @@ async function removeUser(user, mechanisms = DEFAULT_MECHANISMS) {
     await waitFor('the removal of the user', async () => {
         const shown = await describeUser(user);
         return mechanisms.every(mechanism => !shown.includes(mechanism));
+    });
+}
+
+// The user may describe the topic and nothing else: once a topic has an ACL,
+// only what an ACL allows is permitted on it.
+async function allowDescribeOnly(user, topic) {
+    await tool('kafka-acls.sh', ['--add', '--allow-principal', `User:${user}`,
+        '--operation', 'Describe', '--topic', topic]);
+    await waitFor('the new ACL', async () => {
+        const { stdout } = await tool('kafka-acls.sh', ['--list', '--topic', topic]);
+        return stdout.includes(`User:${user}`);
     });
 }
 
@@ -289,6 +305,12 @@ class TenantFixture {
         }
     }
 
+    // The user may describe the topic only, and the cleanup removes the ACL.
+    async allowDescribeOnly(user, topic) {
+        this.made.aclTopics.push(topic);
+        await allowDescribeOnly(user, topic);
+    }
+
     // A topic and a SCRAM user, each with a name of its own.
     async prepare({ topic = true, user = true, mechanisms = DEFAULT_MECHANISMS } = {}) {
         const id = crypto.randomBytes(4).toString('hex');
@@ -344,4 +366,5 @@ module.exports = {
     VALUE,
     readMessages,
     storedCodecs,
+    removeUser,
 };

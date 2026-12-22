@@ -16,6 +16,8 @@ services:
       - "127.0.0.1:19093:19093"   # SASL_SSL: SCRAM-SHA-256, SCRAM-SHA-512, PLAIN
       - "127.0.0.1:19094:19094"   # SASL_PLAINTEXT: PLAIN
       - "127.0.0.1:19095:19095"   # SSL, client certificate required
+      - "127.0.0.1:19096:19096"   # SASL_SSL, SCRAM-SHA-512, each login lives 2 s
+      - "127.0.0.1:19097:19097"   # plaintext, advertised on the port of the test proxy
     volumes:
       - ${TENANT_KAFKA_DIR:?set TENANT_KAFKA_DIR}:/certs:ro
     healthcheck:
@@ -45,10 +47,10 @@ configs:
       controller.quorum.voters=1@localhost:19099
       controller.listener.names=CONTROLLER
       inter.broker.listener.name=INTERNAL
-      listeners=CONTROLLER://:19099,INTERNAL://:19092,SASLSSL://:19093,SASLPLAIN://:19094,MTLS://:19095
-      advertised.listeners=INTERNAL://localhost:19092,SASLSSL://localhost:19093,SASLPLAIN://localhost:19094,MTLS://localhost:19095
-      listener.security.protocol.map=CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,SASLSSL:SASL_SSL,SASLPLAIN:SASL_PLAINTEXT,MTLS:SSL
-      # The listener with no login gives the principal ANONYMOUS, which may do
+      listeners=CONTROLLER://:19099,INTERNAL://:19092,SASLSSL://:19093,SASLPLAIN://:19094,MTLS://:19095,REAUTH://:19096,PROXIED://:19097
+      advertised.listeners=INTERNAL://localhost:19092,SASLSSL://localhost:19093,SASLPLAIN://localhost:19094,MTLS://localhost:19095,REAUTH://localhost:19096,PROXIED://localhost:19098
+      listener.security.protocol.map=CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,SASLSSL:SASL_SSL,SASLPLAIN:SASL_PLAINTEXT,MTLS:SSL,REAUTH:SASL_SSL,PROXIED:PLAINTEXT
+      # The listeners with no login give the principal ANONYMOUS, which may do
       # all. Another principal may use a resource that has no ACL; once a
       # resource has an ACL, only what an ACL allows is permitted.
       authorizer.class.name=org.apache.kafka.metadata.authorizer.StandardAuthorizer
@@ -72,3 +74,9 @@ configs:
       listener.name.saslssl.plain.sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required user_plainuser="plain-secret";
       listener.name.saslplain.sasl.enabled.mechanisms=PLAIN
       listener.name.saslplain.plain.sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required user_plainuser="plain-secret";
+      # On this listener each login lives 2 s, and the client has to log in
+      # again on the same connection, so that a test can see a login that is
+      # refused after a first success. The other listeners set no limit.
+      listener.name.reauth.sasl.enabled.mechanisms=SCRAM-SHA-512
+      listener.name.reauth.scram-sha-512.sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required;
+      listener.name.reauth.scram-sha-512.connections.max.reauth.ms=2000
