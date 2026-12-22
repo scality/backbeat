@@ -1,6 +1,7 @@
 'use strict';
 
 const safeJsonParse = require('../../lib/util/safeJsonParse');
+const { eventMessageProperty } = require('../notification/constants');
 
 /**
  * Tells a bucket entry of the raft log from an object entry. A raft log
@@ -61,4 +62,42 @@ function formatSequencer(logPosition) {
         entryIndex.toString(16).toUpperCase().padStart(ENTRY_INDEX_WIDTH, '0');
 }
 
-module.exports = { isBucketdBucketEntry, readBucketRules, formatSequencer };
+/**
+ * Gives the version id to report for an object. A null version and an
+ * object with no version id have none: a versioning suspended object keeps an
+ * internal version id that cannot address it.
+ *
+ * @param {Object} value - object metadata
+ * @param {Object} [overheadFields] - extra fields of the entry
+ * @param {string} [overheadFields.versionId] - version id that the log gives
+ * for an entry whose value holds none
+ * @returns {(string|null)} the version id, or null
+ */
+function getVersionId(value, overheadFields) {
+    const versionId = value.versionId || overheadFields?.versionId;
+    if (value.isNull || !versionId) {
+        return null;
+    }
+    return versionId;
+}
+
+/**
+ * Gives the time of the event. An entry with overhead fields takes the time
+ * from them, the others from the last modified date of the object.
+ *
+ * @param {Object} value - object metadata
+ * @param {Object} [overheadFields] - extra fields of the entry
+ * @param {string} [overheadFields.opTimestamp] - time of the operation in MongoDB
+ * @param {string} [overheadFields.commitTimestamp] - commit time in Kafka
+ * @returns {(string|null)} the time of the event, or null
+ */
+function getEventDateTime(value, overheadFields) {
+    if (overheadFields) {
+        return overheadFields.opTimestamp || overheadFields.commitTimestamp || null;
+    }
+    return value[eventMessageProperty.dateTime] || null;
+}
+
+module.exports = {
+    isBucketdBucketEntry, readBucketRules, formatSequencer, getVersionId, getEventDateTime,
+};
