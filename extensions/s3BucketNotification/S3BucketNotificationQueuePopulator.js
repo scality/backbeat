@@ -27,6 +27,12 @@ class S3BucketNotificationQueuePopulator extends QueuePopulatorExtension {
         // so it keeps the client of the populator under a private name
         this._zkClient = params.zkClient;
         this._ruleStore = null;
+        // each message of this extension holds a sequencer from the log position, so a
+        // populator runs it only on a log source whose reader gives one
+        this.needsLogPosition = true;
+        // its rule copy writes under the ZooKeeper path of the process, so a populator
+        // does not run it beside another extension that writes the same nodes
+        this.ownsRuleStore = true;
         this.log.info('s3BucketNotification switch is on', { source: findSwitchSource(config) });
     }
 

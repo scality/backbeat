@@ -165,10 +165,11 @@ function stubConfigFile(config) {
 
 /**
  * @param {Object} extConfigs - extension configs, by extension name
- * @returns {QueuePopulator} a populator on the `bucketd` log source
+ * @param {string} [logSource] - log source of the populator
+ * @returns {QueuePopulator} a populator
  */
-function buildPopulator(extConfigs) {
-    return new QueuePopulator({}, {}, { logSource: 'bucketd' }, null, null, null, null, extConfigs);
+function buildPopulator(extConfigs, logSource = 'bucketd') {
+    return new QueuePopulator({}, {}, { logSource }, null, null, null, null, extConfigs);
 }
 
 /**
