@@ -2,6 +2,7 @@ const assert = require('assert');
 const MultipleBucketsPipelineFactory = require('../../../../extensions/oplogPopulator/pipeline/MultipleBucketsPipelineFactory');
 const { objectKeyExpression } = require('../../../../extensions/oplogPopulator/pipeline/PipelineFactory');
 const { constants } = require('@scality/arsenal');
+const locationStrippingStage = require('../../../utils/locationStrippingStage');
 
 describe('MultipleBucketsPipelineFactory', () => {
     const thresholdBytes = 100 * 1000000;
@@ -53,20 +54,7 @@ describe('MultipleBucketsPipelineFactory', () => {
             assert.strictEqual(pipeline.length, 3);
             assert.deepStrictEqual(pipeline[0], { $match: { 'ns.coll': { $in: ['bucket1', 'bucket2'] } } });
             assert.deepStrictEqual(pipeline[1], { $addFields: { key: objectKeyExpression } });
-            assert.deepStrictEqual(pipeline[2].$set['fullDocument.value.location'], {
-                $cond: {
-                    if: { $gte: ['$fullDocument.value.content-length', thresholdBytes] },
-                    then: '$$REMOVE',
-                    else: '$fullDocument.value.location',
-                },
-            });
-            assert.deepStrictEqual(pipeline[2].$set['updateDescription.updatedFields.value.location'], {
-                $cond: {
-                    if: { $gte: ['$updateDescription.updatedFields.value.content-length', thresholdBytes] },
-                    then: '$$REMOVE',
-                    else: '$updateDescription.updatedFields.value.location',
-                },
-            });
+            assert.deepStrictEqual(pipeline[2], locationStrippingStage(thresholdBytes));
         });
 
         it('should return the pipeline with key synthesis when location stripping is disabled', () => {

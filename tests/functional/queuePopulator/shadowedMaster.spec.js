@@ -356,8 +356,7 @@ for (const { name, pipeline, masterCopy } of connectors) {
                 // the master, turned into a placeholder with a version id of its own
                 // and dropped as the placeholder of the null version just deleted.
                 // The placeholder update only sets single fields, without object
-                // metadata: the hashed connector stage drops it before the
-                // stripping stage could turn it into an empty put
+                // metadata: the hashed connector stage drops it
                 assert.deepStrictEqual(await bucket.drain(), [version('delete', { isNull: true })]);
             });
 
