@@ -54,6 +54,7 @@ services:
         required: false
     ports:
       - 8000:8000
+      - 8002:8002
     environment:
       S3DATA: ${S3DATA:-file}
       S3METADATA: ${S3METADATA:-scality}
