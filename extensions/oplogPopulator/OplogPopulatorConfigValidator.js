@@ -1,4 +1,5 @@
 const joi = require('joi');
+const { ReadPreferenceMode } = require('mongodb');
 const { probeServerJoi } = require('../../lib/config/configItems.joi');
 const { extensionConfigValidator } = require('../../lib/config/extensionConfigValidator');
 
@@ -6,6 +7,10 @@ const joiSchema = joi.object({
     topic: joi.string().required(),
     kafkaConnectHost: joi.string().required(),
     kafkaConnectPort: joi.number().required(),
+    connectorReadPreference: joi
+        .string()
+        .valid(...Object.values(ReadPreferenceMode))
+        .default(ReadPreferenceMode.secondaryPreferred),
     ingestion: joi.string().valid('hashed', 'perBucket').default('perBucket'),
     // number of hashed connectors in hashed ingestion (0 meaning 1);
     // per-bucket ingestion listens to all buckets with one connector when 0
