@@ -69,6 +69,10 @@ class OplogPopulator {
         this._mongoVersion = null;
         // setup mongo connection data
         this._mongoUrl = constructConnectionString(this._mongoConfig);
+        this._connectorMongoUrl = constructConnectionString({
+            ...this._mongoConfig,
+            readPreference: this._config.connectorReadPreference,
+        });
         this._replicaSet = this._mongoConfig.replicaSet;
         this._database = this._mongoConfig.database;
         // initialize metrics
@@ -295,7 +299,7 @@ class OplogPopulator {
             this._connectorsManager = new ConnectorsManager({
                 nbConnectors: this._config.numberOfConnectors,
                 database: this._database,
-                mongoUrl: this._mongoUrl,
+                mongoUrl: this._connectorMongoUrl,
                 oplogTopic: this._config.topic,
                 cronRule: this._config.connectorsUpdateCronRule,
                 prefix: this._config.prefix,
@@ -374,7 +378,7 @@ class OplogPopulator {
             this._hashedConnectorsManager = new HashedConnectorsManager({
                 config: this._config,
                 database: this._database,
-                mongoUrl: this._mongoUrl,
+                mongoUrl: this._connectorMongoUrl,
                 metricsHandler: this._metricsHandler,
                 getClusterTime: () => this._getClusterTime(),
                 logger: this._logger,

@@ -25,6 +25,31 @@ describe('OplogPopulatorConfigValidator', () => {
         });
     });
 
+    describe('connectorReadPreference validation', () => {
+        it('should default to secondaryPreferred', () => {
+            const result = OplogPopulatorConfigJoiSchema.validate(defaultConfig);
+            assert.ifError(result.error);
+            assert.strictEqual(result.value.connectorReadPreference, 'secondaryPreferred');
+        });
+
+        it('should accept a valid read preference', () => {
+            const result = OplogPopulatorConfigJoiSchema.validate({
+                ...defaultConfig,
+                connectorReadPreference: 'primary',
+            });
+            assert.ifError(result.error);
+            assert.strictEqual(result.value.connectorReadPreference, 'primary');
+        });
+
+        it('should reject an unknown read preference', () => {
+            const result = OplogPopulatorConfigJoiSchema.validate({
+                ...defaultConfig,
+                connectorReadPreference: 'secondaryPrefered',
+            });
+            assert(result.error);
+        });
+    });
+
     describe('ingestion validation', () => {
         it('should default to per-bucket ingestion', () => {
             const result = OplogPopulatorConfigJoiSchema.validate(defaultConfig);

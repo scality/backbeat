@@ -149,6 +149,39 @@ describe('OplogPopulator', () => {
             assert.strictEqual(oplogPopulator._replicaSet, 'rs0');
             assert.strictEqual(oplogPopulator._database, 'metadata');
         });
+
+        it('should build the connectors mongo url with the connector read preference', () => {
+            const connectorMongoUrl =
+                'mongodb://user:password@localhost:27017,' +
+                'localhost:27018,localhost:27019/?w=majority&readPreference=secondaryPreferred&replicaSet=rs0';
+            assert.strictEqual(oplogPopulator._connectorMongoUrl, connectorMongoUrl);
+        });
+
+        it('should use the configured connector read preference', () => {
+            const op = new OplogPopulator({
+                config: { ...oplogPopulatorConfig, connectorReadPreference: 'primary' },
+                mongoConfig,
+                activeExtensions,
+                enableMetrics: false,
+                logger,
+            });
+            assert.strictEqual(op._connectorMongoUrl, op._mongoUrl);
+        });
+
+        it('should keep credentials encoded once in the connectors mongo url', () => {
+            const op = new OplogPopulator({
+                config: oplogPopulatorConfig,
+                mongoConfig: { ...mongoConfig, authCredentials: { username: 'user', password: 'p@ss:w/rd' } },
+                activeExtensions,
+                enableMetrics: false,
+                logger,
+            });
+            assert.strictEqual(
+                op._connectorMongoUrl,
+                'mongodb://user:p%40ss%3Aw%2Frd@localhost:27017,' +
+                    'localhost:27018,localhost:27019/?w=majority&readPreference=secondaryPreferred&replicaSet=rs0',
+            );
+        });
     });
 
     describe('_arePipelinesImmutable', () => {
@@ -285,6 +318,16 @@ describe('OplogPopulator', () => {
             const onConnectorsReconciledStub = sinon.stub(oplogPopulator._metricsHandler, 'onConnectorsReconciled');
             oplogPopulator._connectorsManager.emit(constants.connectorsReconciledEvent);
             assert(onConnectorsReconciledStub.calledOnce);
+        });
+
+        it('should give the connectors manager the connectors mongo url', async () => {
+            sinon.stub(oplogPopulator, '_setupMongoClient').resolves();
+            sinon.stub(oplogPopulator, '_setMetastoreChangeStream');
+            sinon.stub(oplogPopulator, '_initializeConnectorsManager');
+            sinon.stub(oplogPopulator, '_getBackbeatEnabledBuckets').resolves([]);
+            await oplogPopulator.setup();
+            const config = oplogPopulator._connectorsManager._getDefaultConnectorConfiguration('c');
+            assert.strictEqual(config['connection.uri'], oplogPopulator._connectorMongoUrl);
         });
     });
 
@@ -1033,6 +1076,9 @@ describe('OplogPopulator', () => {
             assert(loadHelpersStub.notCalled);
             assert.strictEqual(hashedPopulator._hashedConnectorsManager._nbConnectors, 2);
             assert.strictEqual(hashedPopulator.isReady(), true);
+            for (const spec of hashedPopulator._hashedConnectorsManager._connectorSpecs) {
+                assert.strictEqual(spec.config['connection.uri'], hashedPopulator._connectorMongoUrl);
+            }
         });
 
         it('should use a single hashed connector when the connector count is 0', async () => {
