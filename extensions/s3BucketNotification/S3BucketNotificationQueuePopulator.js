@@ -1,8 +1,17 @@
 'use strict';
 
+const { constants } = require('@scality/arsenal');
+
 const QueuePopulatorExtension = require('../../lib/queuePopulator/QueuePopulatorExtension');
+const NotificationConfigManager = require('../notification/NotificationConfigManager');
 const config = require('../../lib/Config');
+const safeJsonParse = require('../../lib/util/safeJsonParse');
+const { ruleStoreConcurrency } = require('./constants');
+const { isBucketdBucketEntry, readBucketRules } = require('./logEntry');
 const { findSwitchSource } = require('./switchSource');
+const { isTenantRule } = require('./tenantRule');
+
+const { mpuBucketPrefix } = constants;
 
 class S3BucketNotificationQueuePopulator extends QueuePopulatorExtension {
     /**
@@ -14,9 +23,58 @@ class S3BucketNotificationQueuePopulator extends QueuePopulatorExtension {
      */
     constructor(params) {
         super(params);
+        // the base class opens its own client in setupZookeeper, which this class replaces,
+        // so it keeps the client of the populator under a private name
         this._zkClient = params.zkClient;
+        this._ruleStore = null;
         this.log.info('s3BucketNotification switch is on', { source: findSwitchSource(config) });
     }
+
+    /**
+     * Builds the own copy of the tenant rules on the ZooKeeper client of the
+     * populator. The method has this name because QueuePopulator calls it on
+     * each extension before the first batch of the log.
+     *
+     * @param {function} cb - callback
+     * @return {undefined}
+     */
+    setupZookeeper(cb) {
+        this._ruleStore = new NotificationConfigManager({
+            zkClient: this._zkClient,
+            zkConcurrency: ruleStoreConcurrency,
+            logger: this.log,
+        });
+        this._ruleStore.setup(cb);
+    }
+
+    /**
+     * Keeps the rules that this process delivers. It delivers to tenant
+     * destinations only, and one filter holds that choice so that a later
+     * change widens it in one place.
+     *
+     * @param {Object} [rules] - notification configuration of a bucket
+     * @returns {{ queueConfig: Object[] }} the tenant rules, in their order
+     */
+    _selectStoredRules(rules) {
+        const queueConfig = (rules?.queueConfig ?? []).filter(isTenantRule);
+        return { queueConfig };
+    }
+
+    // The copy in memory changes at once, and the ZooKeeper write follows with retries and
+    // no order between a set and a remove. A set that is retried while a later remove runs
+    // can bring the node back, and the next start loads it. The next entry of the bucket
+    // rewrites the copy, as for the legacy extension.
+    _processBucketEntry(name, rules) {
+        const stored = this._selectStoredRules(rules);
+        if (stored.queueConfig.length !== 0) {
+            this._ruleStore.setConfig(name, { bucket: name, notificationConfiguration: stored });
+        } else {
+            this._ruleStore.removeConfig(name);
+        }
+    }
+
+    // filled by the step that publishes the events of objects
+    _processObjectEntry() {}
 
     /**
      * Reads one entry of the metadata log.
@@ -26,6 +84,30 @@ class S3BucketNotificationQueuePopulator extends QueuePopulatorExtension {
      * @return {undefined}
      */
     filterAsync(entry, cb) {
+        const { bucket, key } = entry;
+        const { error, result: value } = safeJsonParse(entry.value || '{}');
+        if (error) {
+            this.log.error('could not parse log entry', { value: entry.value, error });
+            return cb();
+        }
+        // an internal bucket (any name with two dots, such as the users bucket) holds
+        // no rules, and the shadow bucket of a multipart upload never holds rules
+        if (!bucket || bucket.startsWith(mpuBucketPrefix) || bucket.includes('..')) {
+            return cb();
+        }
+        if (isBucketdBucketEntry(entry)) {
+            const { name, rules, error: rulesError } = readBucketRules(entry, value);
+            if (rulesError) {
+                // a record that does not parse does not prove that the rules went away
+                this.log.error('could not parse bucket attributes', { bucket, error: rulesError });
+                return cb();
+            }
+            this._processBucketEntry(name, rules);
+            return cb();
+        }
+        if (key && value !== null && typeof value === 'object') {
+            this._processObjectEntry(entry, value);
+        }
         return cb();
     }
 }

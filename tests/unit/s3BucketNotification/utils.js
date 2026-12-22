@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 
 const sinon = require('sinon');
+const ZookeeperMock = require('zookeeper-mock');
 
 const singleton = require('../../../lib/Config');
 const QueuePopulator = require('../../../lib/queuePopulator/QueuePopulator');
@@ -170,7 +171,55 @@ function buildPopulator(extConfigs) {
     return new QueuePopulator({}, {}, { logSource: 'bucketd' }, null, null, null, null, extConfigs);
 }
 
+/**
+ * Builds an entry of a bucket in the raft log: the bucket name, no key, and
+ * the bucket record with its attributes as a string.
+ *
+ * @param {Object} params - the entry
+ * @param {string} params.bucket - bucket name
+ * @param {Object} [params.rules] - notification configuration in the attributes
+ * @param {string} [params.type] - `put` or `del`
+ * @returns {Object} the log entry
+ */
+function buildBucketdBucketEntry({ bucket, rules, type = 'put' }) {
+    const attributes = JSON.stringify({ name: bucket, notificationConfiguration: rules });
+    return { type, bucket, value: JSON.stringify({ attributes }) };
+}
+
+/**
+ * Builds an entry of an object in the log.
+ *
+ * @param {Object} params - the entry
+ * @param {string} params.bucket - bucket name
+ * @param {string} params.key - object key
+ * @param {Object|string} [params.value] - object record, or the string of the value
+ * @param {string} [params.type] - `put` or `del`
+ * @param {Object} [params.overheadFields] - overhead fields of the entry
+ * @returns {Object} the log entry
+ */
+function buildObjectEntry({ bucket, key, value = {}, type = 'put', overheadFields }) {
+    return {
+        type,
+        bucket,
+        key,
+        value: typeof value === 'string' ? value : JSON.stringify(value),
+        overheadFields,
+    };
+}
+
+/**
+ * @returns {{ zk: ZookeeperMock, client: Object }} a mock server and a client
+ * on it, new for each call so that no test sees the state of another
+ */
+function newZkClient() {
+    const zk = new ZookeeperMock({ doLog: false });
+    return { zk, client: zk.createClient() };
+}
+
 module.exports = {
+    buildBucketdBucketEntry,
+    buildObjectEntry,
+    newZkClient,
     stubConfigFile,
     buildPopulator,
     tenantArn,
