@@ -1,0 +1,74 @@
+# A Kafka broker that plays the broker of a tenant: logins (SCRAM, PLAIN),
+# TLS, client certificates and ACLs. It stands apart from the shared CI Kafka,
+# which has one plaintext listener and no authorizer, so that an authorizer
+# cannot change the other jobs.
+#
+# Needs TENANT_KAFKA_DIR: the folder with the certificates, written by
+# .github/scripts/start_tenant_kafka.bash. The broker is started with its own
+# properties, not through the environment variables of the image, whose
+# start-up checks ask for key stores and password files.
+services:
+  tenant-kafka:
+    image: apache/kafka:3.9.1
+    container_name: tenant-kafka
+    ports:
+      - "127.0.0.1:19092:19092"   # admin, no login
+      - "127.0.0.1:19093:19093"   # SASL_SSL: SCRAM-SHA-256, SCRAM-SHA-512, PLAIN
+      - "127.0.0.1:19094:19094"   # SASL_PLAINTEXT: PLAIN
+      - "127.0.0.1:19095:19095"   # SSL, client certificate required
+    volumes:
+      - ${TENANT_KAFKA_DIR:?set TENANT_KAFKA_DIR}:/certs:ro
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "localhost:19092", "--list"]
+      interval: 3s
+      timeout: 20s
+      retries: 40
+      start_period: 5s
+    environment:
+      KAFKA_HEAP_OPTS: -Xmx512m
+    configs:
+      - source: server_properties
+        target: /tmp/tenant.properties
+    entrypoint:
+      - /bin/bash
+      - -c
+      - >-
+        /opt/kafka/bin/kafka-storage.sh format --ignore-formatted
+        --cluster-id MkU3OEVBNTcwNTJENDM2Qk --config /tmp/tenant.properties &&
+        exec /opt/kafka/bin/kafka-server-start.sh /tmp/tenant.properties
+
+configs:
+  server_properties:
+    content: |
+      node.id=1
+      process.roles=broker,controller
+      controller.quorum.voters=1@localhost:19099
+      controller.listener.names=CONTROLLER
+      inter.broker.listener.name=INTERNAL
+      listeners=CONTROLLER://:19099,INTERNAL://:19092,SASLSSL://:19093,SASLPLAIN://:19094,MTLS://:19095
+      advertised.listeners=INTERNAL://localhost:19092,SASLSSL://localhost:19093,SASLPLAIN://localhost:19094,MTLS://localhost:19095
+      listener.security.protocol.map=CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,SASLSSL:SASL_SSL,SASLPLAIN:SASL_PLAINTEXT,MTLS:SSL
+      # The listener with no login gives the principal ANONYMOUS, which may do
+      # all. Another principal may use a resource that has no ACL; once a
+      # resource has an ACL, only what an ACL allows is permitted.
+      authorizer.class.name=org.apache.kafka.metadata.authorizer.StandardAuthorizer
+      allow.everyone.if.no.acl.found=true
+      super.users=User:ANONYMOUS
+      auto.create.topics.enable=false
+      message.max.bytes=100000
+      offsets.topic.replication.factor=1
+      transaction.state.log.replication.factor=1
+      transaction.state.log.min.isr=1
+      group.initial.rebalance.delay.ms=0
+      log.dirs=/tmp/tenant-kafka-logs
+      ssl.keystore.type=PEM
+      ssl.keystore.location=/certs/broker-keystore.pem
+      ssl.truststore.type=PEM
+      ssl.truststore.location=/certs/ca.crt
+      listener.name.mtls.ssl.client.auth=required
+      listener.name.saslssl.sasl.enabled.mechanisms=SCRAM-SHA-256,SCRAM-SHA-512,PLAIN
+      listener.name.saslssl.scram-sha-256.sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required;
+      listener.name.saslssl.scram-sha-512.sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required;
+      listener.name.saslssl.plain.sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required user_plainuser="plain-secret";
+      listener.name.saslplain.sasl.enabled.mechanisms=PLAIN
+      listener.name.saslplain.plain.sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required user_plainuser="plain-secret";

@@ -231,6 +231,10 @@ jobs:
         timeout 60 bash -c 'until nc -z localhost 27017; do sleep 1; done'
         echo "All services ready"
 
+    - name: Start the tenant Kafka
+      if: matrix.testsuite == 'notification'
+      run: bash .github/scripts/start_tenant_kafka.bash
+
     - name: Run ${{ matrix.testsuite }} tests
       uses: ./.github/actions/ft-test
       with:
@@ -238,6 +242,10 @@ jobs:
         token: ${{ secrets.CODECOV_TOKEN }}
         runner: ${{ matrix.runner }}
       env: ${{ matrix.env || fromJSON('{}') }}
+
+    - name: Show the log of the tenant Kafka
+      if: failure() && matrix.testsuite == 'notification'
+      run: docker logs --tail 1000 tenant-kafka
 
   ft-ballooning:
     needs: build
