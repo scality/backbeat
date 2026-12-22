@@ -927,6 +927,36 @@ describe('LogReader', () => {
         });
     });
 
+    describe('getRecordLogPosition', () => {
+        it('should not implement the log position in the base reader', () => {
+            assert.throws(() => logReader.getRecordLogPosition({}, 0), err => {
+                assert.strictEqual(err.is.NotImplemented, true);
+                assert(err.description.includes('LogReader'));
+                return true;
+            });
+        });
+
+        it('should name the subclass in the error of the base method', () => {
+            class OtherReader extends LogReader {}
+            const reader = new OtherReader({ logId: 'other', logger: new Logger('test:OtherReader') });
+            assert.throws(() => reader.getRecordLogPosition({}, 0), err => {
+                assert(err.description.includes('OtherReader'));
+                return true;
+            });
+        });
+
+        it('should fail the entry of a reader without a log position when an extension asks', done => {
+            const filter = sinon.stub().returns();
+            logReader._extensions = [{ filter, needsLogPosition: true }];
+            const record = { db: 'bucket', timestamp: 't' };
+            logReader._processLogEntry({}, record, { type: 'put', key: 'k', value: null }, err => {
+                assert.strictEqual(err.is.NotImplemented, true);
+                assert(filter.notCalled);
+                done();
+            }, 0, 0);
+        });
+    });
+
     describe('isLogConsumerReady', () => {
         it('should return true when logConsumer is undefined', () => {
             logReader.logConsumer = undefined;
