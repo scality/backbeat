@@ -157,6 +157,17 @@ async function removeUser(user, mechanisms = DEFAULT_MECHANISMS) {
     });
 }
 
+// The user may describe the topic and nothing else: once a topic has an ACL,
+// only what an ACL allows is permitted on it.
+async function allowDescribeOnly(user, topic) {
+    await tool('kafka-acls.sh', ['--add', '--allow-principal', `User:${user}`,
+        '--operation', 'Describe', '--topic', topic]);
+    await waitFor('the new ACL', async () => {
+        const { stdout } = await tool('kafka-acls.sh', ['--list', '--topic', topic]);
+        return stdout.includes(`User:${user}`);
+    });
+}
+
 // Kafka keeps the ACLs of a topic after the topic is gone.
 function removeAcls(topic) {
     return tool('kafka-acls.sh', ['--remove', '--force', '--topic', topic]);
@@ -294,6 +305,12 @@ class TenantFixture {
         }
     }
 
+    // The user may describe the topic only, and the cleanup removes the ACL.
+    async allowDescribeOnly(user, topic) {
+        this.made.aclTopics.push(topic);
+        await allowDescribeOnly(user, topic);
+    }
+
     // A topic and a SCRAM user, each with a name of its own.
     async prepare({ topic = true, user = true, mechanisms = DEFAULT_MECHANISMS } = {}) {
         const id = crypto.randomBytes(4).toString('hex');
@@ -349,4 +366,5 @@ module.exports = {
     VALUE,
     readMessages,
     storedCodecs,
+    removeUser,
 };
