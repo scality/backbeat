@@ -12,6 +12,7 @@ const NotificationDestination = require('../destination');
 const configUtil = require('../utils/config');
 const messageUtil = require('../utils/message');
 const NotificationConfigManager = require('../NotificationConfigManager');
+const { logSkipTenantRulesSwitch } = require('../switchSource');
 
 const processedEvents = ZenkoMetrics.createCounter({
     name: 's3_notification_queue_processor_events_total',
@@ -94,6 +95,7 @@ class QueueProcessor extends EventEmitter {
         this._destination = null;
 
         this.logger = new Logger('Backbeat:Notification:QueueProcessor');
+        logSkipTenantRulesSwitch(this.notifConfig, this.logger);
     }
 
     /**
@@ -253,8 +255,10 @@ class QueueProcessor extends EventEmitter {
                 }
                 if (notifConfig && Object.keys(notifConfig).length > 0) {
                     // get destination specific notification config
-                    const queueConfig = notifConfig.notificationConfiguration.queueConfig.filter(
-                            c => c.queueArn.split(':').pop() === this.destinationId
+                    const queueConfig = configUtil.filterRulesByDestination(
+                        notifConfig.notificationConfiguration.queueConfig,
+                        this.destinationId,
+                        this.notifConfig.skipTenantRules,
                     );
                     if (!queueConfig.length) {
                         // skip, if there is no config for the current destination resource

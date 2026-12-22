@@ -798,3 +798,150 @@ describe('NotificationQueuePopulator with multiple rules ::', () => {
         });
     });
 });
+
+describe('NotificationQueuePopulator skipTenantRules ::', () => {
+    const envNames = [
+        'EXTENSIONS_NOTIFICATION_SKIP_TENANT_RULES',
+        'BACKBEAT_CONFIG_OVERRIDES',
+    ];
+    const tenantRule = {
+        id: 'tenant',
+        events: ['s3:ObjectCreated:Put'],
+        queueArn: 'arn:scality:bucketnotif::123456789012:destination1',
+        filterRules: [],
+    };
+    const globalRule = {
+        id: 'global',
+        events: ['s3:ObjectCreated:Put'],
+        queueArn: 'arn:scality:bucketnotif:::destination1',
+        filterRules: [],
+    };
+    const entry = {
+        'originOp': 's3:ObjectCreated:Put',
+        'dataStoreName': 'metastore',
+        'content-length': '100',
+        'last-modified': '0000',
+        'md-model-version': '1',
+    };
+    let savedEnv;
+    let bnConfigManager;
+
+    function buildPopulator(extConfig) {
+        const populator = new NotificationQueuePopulator({
+            config: extConfig,
+            bnConfigManager,
+            logger,
+        });
+        populator._metricsStore = {
+            notifEvent: () => null,
+        };
+        return populator;
+    }
+
+    function stubRules(queueConfig) {
+        sinon.stub(bnConfigManager, 'getConfig').returns({
+            bucket: 'example-bucket',
+            notificationConfiguration: { queueConfig },
+        });
+    }
+
+    beforeEach(() => {
+        savedEnv = {};
+        envNames.forEach(name => {
+            savedEnv[name] = process.env[name];
+            delete process.env[name];
+        });
+        bnConfigManager = new NotificationConfigManager({
+            mongoConfig,
+            bucketMetastore: '__metastore',
+            maxCachedConfigs: 1000,
+            logger,
+        });
+    });
+
+    afterEach(() => {
+        sinon.restore();
+        envNames.forEach(name => {
+            if (savedEnv[name] === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = savedEnv[name];
+            }
+        });
+    });
+
+    it('should publish for a tenant rule named like the destination when the switch is off', async () => {
+        const populator = buildPopulator(notificationConfig);
+        stubRules([tenantRule]);
+        const publishStub = sinon.stub(populator, 'publish');
+        await populator._processObjectEntry('example-bucket', 'example-key', entry);
+        sinon.assert.calledOnce(publishStub);
+        assert.strictEqual(publishStub.getCall(0).args[0], 'internal-notification-topic-destination1');
+    });
+
+    it('should skip a tenant rule named like the destination when the switch is on', async () => {
+        const populator = buildPopulator({ ...notificationConfig, skipTenantRules: true });
+        stubRules([tenantRule]);
+        const publishStub = sinon.stub(populator, 'publish');
+        await populator._processObjectEntry('example-bucket', 'example-key', entry);
+        sinon.assert.notCalled(publishStub);
+    });
+
+    it('should match the global rule behind a skipped tenant rule of the same name', async () => {
+        const populator = buildPopulator({ ...notificationConfig, skipTenantRules: true });
+        stubRules([tenantRule, globalRule]);
+        const publishStub = sinon.stub(populator, 'publish');
+        const infoSpy = sinon.spy(logger, 'info');
+        await populator._processObjectEntry('example-bucket', 'example-key', entry);
+        sinon.assert.calledOnce(publishStub);
+        const publishing = infoSpy.getCalls().find(call => call.args[0] === 'publishing message');
+        assert(publishing);
+        assert.strictEqual(publishing.args[1].matchingConfig.id, 'global');
+    });
+});
+
+describe('NotificationQueuePopulator startup line ::', () => {
+    const envNames = [
+        'EXTENSIONS_NOTIFICATION_SKIP_TENANT_RULES',
+        'BACKBEAT_CONFIG_OVERRIDES',
+    ];
+    let savedEnv;
+
+    beforeEach(() => {
+        savedEnv = {};
+        envNames.forEach(name => {
+            savedEnv[name] = process.env[name];
+            delete process.env[name];
+        });
+    });
+
+    afterEach(() => {
+        sinon.restore();
+        envNames.forEach(name => {
+            if (savedEnv[name] === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = savedEnv[name];
+            }
+        });
+    });
+
+    it('should log the switch source once when the switch is on', () => {
+        const infoSpy = sinon.spy(logger, 'info');
+        const bnConfigManager = new NotificationConfigManager({
+            mongoConfig,
+            bucketMetastore: '__metastore',
+            maxCachedConfigs: 1000,
+            logger,
+        });
+        new NotificationQueuePopulator({
+            config: { ...notificationConfig, skipTenantRules: true },
+            bnConfigManager,
+            logger,
+        });
+        const lines = infoSpy.getCalls()
+            .filter(call => call.args[0] === 'notification skipTenantRules switch is on');
+        assert.strictEqual(lines.length, 1);
+        assert.deepStrictEqual(lines[0].args[1], { source: 'config file' });
+    });
+});

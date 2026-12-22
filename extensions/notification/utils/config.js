@@ -110,7 +110,28 @@ function validateEntry(bnConfig, entry) {
     return { isValid: false, matchingConfig: null };
 }
 
+/**
+ * Selects the rules of a bucket notification configuration that name a
+ * destination. With skipTenantRules, a rule whose ARN has an account field
+ * is dropped first: such a rule belongs to that account, and the account
+ * field decides also when the ARN parser rejects the rest of the ARN.
+ * @param {Object[]} queueConfig - bucket notification rules
+ * @param {string} destinationName - resource name of the destination
+ * @param {boolean} [skipTenantRules] - drop the rules that name an account
+ * @return {Object[]} the rules of the destination, in their order
+ */
+function filterRulesByDestination(queueConfig, destinationName, skipTenantRules) {
+    return queueConfig.filter(rule => {
+        const fields = rule.queueArn.split(':');
+        if (skipTenantRules && fields.length > 4 && fields[4] !== '') {
+            return false;
+        }
+        return fields.pop() === destinationName;
+    });
+}
+
 module.exports = {
     configArrayToMap,
+    filterRulesByDestination,
     validateEntry,
 };

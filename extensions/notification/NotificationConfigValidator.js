@@ -99,10 +99,15 @@ const joiSchema = joi.object({
     // Conrrency to use when updating all local bucket notification configs
     // from zookeeper
     zookeeperOpConcurrency: joi.number().default(10),
+    // When true, the legacy notification path ignores bucket rules whose
+    // destination ARN names an account: those belong to that account and are
+    // delivered by the tenant path, not to the global destinations.
+    skipTenantRules: joi.boolean().default(false),
 });
 
 module.exports = {
     notificationConfigValidator: extensionConfigValidator('notification', joiSchema),
+    notificationConfigJoiSchema: joiSchema,
     authSchema,
     credentialsFileSchema,
 };
