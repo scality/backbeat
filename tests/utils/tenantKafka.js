@@ -22,6 +22,11 @@ const PORTS = Object.freeze({
     saslSsl: 19093,
     saslPlain: 19094,
     mtls: 19095,
+    reauth: 19096,
+    proxied: 19097,
+    // Not a listener: the port of the test proxy, which the PROXIED listener
+    // advertises, so that a client that connects there ends at the proxy.
+    proxy: 19098,
 });
 // What the tests make on the broker has this prefix in its name, so that the
 // sweep finds what a killed run left.
