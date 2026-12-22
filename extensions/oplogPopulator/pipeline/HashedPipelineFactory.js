@@ -1,4 +1,4 @@
-const { internalCollectionsRegex, hashedOperationTypes } = require('../constants');
+const { hashedOperationTypes } = require('../constants');
 const PipelineFactory = require('./PipelineFactory');
 
 /**
@@ -29,19 +29,25 @@ class HashedPipelineFactory extends PipelineFactory {
     getPipelineStage({ nbConnectors, index }) {
         return {
             $match: {
-                'ns.coll': { $not: { $regex: internalCollectionsRegex } },
+                // keeps ns.coll so per-bucket mode, released versions included, recognizes this connector
+                'ns.coll': { $not: { $eq: null } },
                 'operationType': { $in: hashedOperationTypes },
-                // $mod keeps the sign of the (signed 64-bit) hash: connector k
-                // gets the remainders k and k - nbConnectors
                 '$expr': {
-                    $in: [
+                    $and: [
+                        ...PipelineFactory.userCollectionExpressions,
+                        // $mod keeps the sign of the (signed 64-bit) hash: connector k
+                        // gets the remainders k and k - nbConnectors
                         {
-                            $mod: [
-                                { $toHashedIndexKey: ['$ns.coll', PipelineFactory.objectKeyExpression] },
-                                nbConnectors,
+                            $in: [
+                                {
+                                    $mod: [
+                                        { $toHashedIndexKey: ['$ns.coll', PipelineFactory.objectKeyExpression] },
+                                        nbConnectors,
+                                    ],
+                                },
+                                [index, index - nbConnectors],
                             ],
                         },
-                        [index, index - nbConnectors],
                     ],
                 },
             },

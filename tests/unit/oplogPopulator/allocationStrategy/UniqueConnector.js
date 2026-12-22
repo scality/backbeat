@@ -5,6 +5,7 @@ const werelogs = require('werelogs');
 const Connector = require('../../../../extensions/oplogPopulator/modules/Connector');
 const UniqueConnector = require('../../../../extensions/oplogPopulator/allocationStrategy/UniqueConnector');
 const MultipleBucketsPipelineFactory = require('../../../../extensions/oplogPopulator/pipeline/MultipleBucketsPipelineFactory');
+const WildcardPipelineFactory = require('../../../../extensions/oplogPopulator/pipeline/WildcardPipelineFactory');
 
 const logger = new werelogs.Logger('LeastFullConnector');
 
@@ -82,6 +83,18 @@ describe('UniqueConnector', () => {
                 },
             });
             const connector = strategy.getConnector([connectorWithWildCard]);
+            assert.strictEqual(connector, connectorWithWildCard);
+        });
+
+        it('should return the connector with the wildcard pipeline', () => {
+            const wildcardPipelineFactory = new WildcardPipelineFactory(0);
+            const connectorWithWildCard = new Connector({
+                name: 'example-connector-1',
+                buckets: ['*'],
+                ...defaultConnectorParams,
+                config: { pipeline: JSON.stringify(wildcardPipelineFactory.getPipeline()) },
+            });
+            const connector = strategy.getConnector([connector1, connectorWithWildCard]);
             assert.strictEqual(connector, connectorWithWildCard);
         });
     });

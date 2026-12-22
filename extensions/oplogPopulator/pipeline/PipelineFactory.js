@@ -1,11 +1,15 @@
 const { errors, versioning } = require('@scality/arsenal');
-const { wildCardForAllBuckets } = require('../constants');
+const { wildCardForAllBuckets, internalCollectionPrefixes } = require('../constants');
 
 const { DbPrefixes, VersionId } = versioning.VersioningConstants;
 
 const v1Prefixes = [DbPrefixes.Master, DbPrefixes.Version];
 // both prefixes are ASCII and of the same length
 const v1PrefixLength = DbPrefixes.Master.length;
+
+const userCollectionExpressions = internalCollectionPrefixes.map(prefix => ({
+    $ne: [{ $indexOfBytes: ['$ns.coll', prefix, 0, Buffer.byteLength(prefix)] }, 0],
+}));
 
 // base object key of an event from its document key, the same for every document of an object
 const objectKeyExpression = {
@@ -153,5 +157,6 @@ class PipelineFactory {
 }
 
 PipelineFactory.objectKeyExpression = objectKeyExpression;
+PipelineFactory.userCollectionExpressions = userCollectionExpressions;
 
 module.exports = PipelineFactory;

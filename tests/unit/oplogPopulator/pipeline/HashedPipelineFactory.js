@@ -10,10 +10,14 @@ describe('HashedPipelineFactory', () => {
     it('should select the objects of one connector', () => {
         assert.deepStrictEqual(factory.getPipelineStage({ nbConnectors: 4, index: 1 }), {
             $match: {
-                'ns.coll': { $not: { $regex: '^(mpuShadowBucket|__).*' } },
+                'ns.coll': { $not: { $eq: null } },
                 'operationType': { $in: ['insert', 'update', 'replace'] },
                 '$expr': {
-                    $in: [{ $mod: [{ $toHashedIndexKey: ['$ns.coll', objectKeyExpression] }, 4] }, [1, -3]],
+                    $and: [
+                        { $ne: [{ $indexOfBytes: ['$ns.coll', 'mpuShadowBucket', 0, 15] }, 0] },
+                        { $ne: [{ $indexOfBytes: ['$ns.coll', '__', 0, 2] }, 0] },
+                        { $in: [{ $mod: [{ $toHashedIndexKey: ['$ns.coll', objectKeyExpression] }, 4] }, [1, -3]] },
+                    ],
                 },
             },
         });
@@ -32,6 +36,23 @@ describe('HashedPipelineFactory', () => {
 
     it('should be recognized and deleted by the per-bucket mode', () => {
         const config = { pipeline: JSON.stringify(factory.getPipeline({ nbConnectors: 4, index: 1 })) };
+        assert.strictEqual(new MultipleBucketsPipelineFactory(0).getOldConnectorBucketList(config), null);
+    });
+
+    it('should recognize connectors excluding internal collections with a regex', () => {
+        const config = {
+            pipeline: JSON.stringify([
+                {
+                    $match: {
+                        'ns.coll': { $not: { $regex: '^(mpuShadowBucket|__).*' } },
+                        'operationType': { $in: ['insert', 'update', 'replace'] },
+                        '$expr': {
+                            $in: [{ $mod: [{ $toHashedIndexKey: ['$ns.coll', objectKeyExpression] }, 4] }, [1, -3]],
+                        },
+                    },
+                },
+            ]),
+        };
         assert.strictEqual(new MultipleBucketsPipelineFactory(0).getOldConnectorBucketList(config), null);
     });
 });

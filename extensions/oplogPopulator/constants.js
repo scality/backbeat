@@ -10,7 +10,7 @@ const constants = {
     mongodbVersionWithImmutablePipelines: '6.0.0',
     wildCardForAllBuckets: '*',
     // MPU shadow buckets and internal collections (__metastore, ...)
-    internalCollectionsRegex: `^(${arsenalConstants.mpuBucketPrefix}|__).*`,
+    internalCollectionPrefixes: [arsenalConstants.mpuBucketPrefix, '__'],
     // operation types carrying object metadata, the only ones consumed
     // downstream (object deletions are updates setting the deleted flag)
     hashedOperationTypes: ['insert', 'update', 'replace'],
