@@ -116,6 +116,8 @@ describe('NotificationProducer', () => {
                 refusedLoginDuringSend: scenario(own => own.nextSends(['refusedLogin'])),
                 connectRefused: scenario(own => own.connectWith({ kind: 'connect' })),
                 tooLarge: scenario(own => own.nextSends([{ kind: 'too_large' }])),
+                topicMissing: scenario(own => own.nextSends([{ kind: 'topic_missing' }])),
+                forbidden: scenario(own => own.nextSends([{ kind: 'authz' }])),
             };
         })(),
     });

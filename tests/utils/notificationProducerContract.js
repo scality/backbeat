@@ -23,9 +23,10 @@ function watch(promise) {
  * @param {string} name - what is under test
  * @param {object} options
  * @param {object} options.scenarios - one async function for each case: ack,
- *   hang, refusedLoginAtConnect, refusedLoginDuringSend, connectRefused and
- *   tooLarge. Each gives { producer, key, value, sendTimeoutMs } for a
- *   producer that is not connected, or { skip: '<reason>' }.
+ *   hang, refusedLoginAtConnect, refusedLoginDuringSend, connectRefused,
+ *   tooLarge, topicMissing and forbidden. Each gives
+ *   { producer, key, value, sendTimeoutMs } for a producer that is not
+ *   connected, or { skip: '<reason>' }.
  * @param {function} options.waitMs - async function that lets the time pass:
  *   a clock tick on a fake, real time on a real Kafka
  * @returns {undefined}
@@ -124,6 +125,24 @@ function describeProducerContract(name, { scenarios, waitMs }) {
             const outcome = watch(producer.send(key, value));
             await settle(outcome, sendTimeoutMs + backstopMs() + POLL_MS);
             assertKind(outcome, 'too_large');
+            assert.strictEqual(producer.inFlight(), 0);
+        });
+
+        it('should give kind topic_missing to a send to a topic that does not exist', async function test() {
+            const { producer, key, value, sendTimeoutMs } = await open('topicMissing', this);
+            await producer.connect();
+            const outcome = watch(producer.send(key, value));
+            await settle(outcome, sendTimeoutMs + backstopMs() + POLL_MS);
+            assertKind(outcome, 'topic_missing');
+            assert.strictEqual(producer.inFlight(), 0);
+        });
+
+        it('should give kind authz to a send that the broker does not allow', async function test() {
+            const { producer, key, value, sendTimeoutMs } = await open('forbidden', this);
+            await producer.connect();
+            const outcome = watch(producer.send(key, value));
+            await settle(outcome, sendTimeoutMs + backstopMs() + POLL_MS);
+            assertKind(outcome, 'authz');
             assert.strictEqual(producer.inFlight(), 0);
         });
     });
