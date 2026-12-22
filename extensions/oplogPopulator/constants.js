@@ -68,6 +68,7 @@ const constants = {
                 },
             ],
         }),
+        'producer.override.batch.size': 262144,
     },
 };
 

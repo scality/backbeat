@@ -52,6 +52,7 @@ const connectorConfig = {
             },
         ],
     }),
+    'producer.override.batch.size': 262144,
     'heartbeat.interval.ms': 10000,
 };
 

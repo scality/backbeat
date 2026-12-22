@@ -657,6 +657,19 @@ describe('HashedConnectorsManager', () => {
             assert.deepStrictEqual(kafkaConnect.callsOf('restart'), []);
         });
 
+        it('should add the producer override in place, keeping the connector offset', async () => {
+            const manager = newManager(1);
+            const [spec] = manager._connectorSpecs;
+            const config = { ...spec.config, 'offset.partition.name': 'partition-live' };
+            delete config['producer.override.batch.size'];
+            kafkaConnect.add(spec.name, { config });
+            await reconcile(manager);
+            assert.deepStrictEqual(kafkaConnect.callsOf('update'), [spec.name]);
+            const updated = kafkaConnect.connectors[spec.name].config;
+            assert.strictEqual(updated['producer.override.batch.size'], 262144);
+            assert.strictEqual(updated['offset.partition.name'], 'partition-live');
+        });
+
         it('should leave an edited pipeline alone', async () => {
             const manager = newManager(1);
             const [spec] = manager._connectorSpecs;
