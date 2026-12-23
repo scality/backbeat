@@ -12,6 +12,10 @@ describe('HashedPipelineFactory', () => {
             $match: {
                 'ns.coll': { $not: { $eq: null } },
                 'operationType': { $in: ['insert', 'update', 'replace'] },
+                '$or': [
+                    { 'fullDocument.value.key': { $exists: true } },
+                    { 'updateDescription.updatedFields.value': { $exists: true } },
+                ],
                 '$expr': {
                     $and: [
                         { $ne: [{ $indexOfBytes: ['$ns.coll', 'mpuShadowBucket', 0, 15] }, 0] },

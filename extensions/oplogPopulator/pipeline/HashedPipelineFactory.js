@@ -32,6 +32,10 @@ class HashedPipelineFactory extends PipelineFactory {
                 // keeps ns.coll so per-bucket mode, released versions included, recognizes this connector
                 'ns.coll': { $not: { $eq: null } },
                 'operationType': { $in: hashedOperationTypes },
+                '$or': [
+                    { 'fullDocument.value.key': { $exists: true } },
+                    { 'updateDescription.updatedFields.value': { $exists: true } },
+                ],
                 '$expr': {
                     $and: [
                         ...PipelineFactory.userCollectionExpressions,

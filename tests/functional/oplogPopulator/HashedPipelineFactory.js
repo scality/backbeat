@@ -74,30 +74,35 @@ describe('HashedPipelineFactory', function () {
         return connectorOf;
     }
 
-    it('should route each object to exactly one connector, and nothing else', async () => {
+    it('should route each object to exactly one connector, and only events with object metadata', async () => {
         for (const bucket of buckets) {
             await db.collection(bucket).insertOne({ _id: 'key', value: { key: 'key' } });
         }
         await db.collection(buckets[0]).updateOne({ _id: 'key' }, { $set: { value: { key: 'key2' } } });
+        // deletion mark, then the delete itself
+        await db.collection(buckets[0]).replaceOne({ _id: 'key' }, { value: { key: 'key2', deleted: 'token' } });
         await db.collection(buckets[0]).deleteOne({ _id: 'key' });
+        // events without object metadata
+        await db.collection(buckets[1]).updateOne({ _id: 'key' }, { $set: { 'value.isPHD': true } });
+        await db.collection(buckets[1]).insertOne({ _id: 'placeholder', value: { isPHD: true } });
         for (const name of excluded) {
             await db.collection(name).insertOne({ _id: 'key', value: { key: 'key' } });
         }
         await db.createCollection('hashed-ddl');
         await db.collection('hashed-ddl').drop();
 
-        const events = await collect(streams, buckets.length + 1, 30000);
+        const events = await collect(streams, buckets.length + 2, 30000);
 
         events.flat().forEach(event => {
             assert(!excluded.includes(event.ns.coll), `${event.ns.coll} should be excluded`);
             assert(
-                ['insert', 'update'].includes(event.operationType),
+                ['insert', 'update', 'replace'].includes(event.operationType),
                 `${event.operationType} event should be filtered`,
             );
         });
         assert.deepStrictEqual([...new Set(events.flat().map(event => event.ns.coll))].sort(), [...buckets].sort());
         assert.strictEqual(connectorOfObjects(events).size, buckets.length);
-        assert.strictEqual(events.flat().length, buckets.length + 1);
+        assert.strictEqual(events.flat().length, buckets.length + 2);
         events.forEach((connectorEvents, index) =>
             assert(connectorEvents.length > 0, `connector ${index} got no object`),
         );
@@ -119,7 +124,8 @@ describe('HashedPipelineFactory', function () {
         const coll = db.collection('hashed-hot-bucket');
         const nbObjects = 30;
         // metadata writes of a versioned put on a v1 bucket, then of a version
-        // deletion that leaves a placeholder master (partial $set) behind
+        // deletion that leaves a placeholder master (partial $set) behind,
+        // dropped as it carries no object metadata
         for (let i = 0; i < nbObjects; i++) {
             const name = `object-${i}`;
             const masterKey = `${DbPrefixes.Master}${name}`;
@@ -128,9 +134,9 @@ describe('HashedPipelineFactory', function () {
             await coll.updateOne({ _id: masterKey }, { $set: { 'value.isPHD': true } });
         }
 
-        const events = await collect(streams, nbObjects * 3, 30000);
+        const events = await collect(streams, nbObjects * 2, 30000);
 
-        assert.strictEqual(events.flat().length, nbObjects * 3);
+        assert.strictEqual(events.flat().length, nbObjects * 2);
         assert.strictEqual(connectorOfObjects(events).size, nbObjects);
         events.forEach((connectorEvents, index) =>
             assert(connectorEvents.length > 0, `connector ${index} got no object`),
