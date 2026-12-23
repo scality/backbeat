@@ -645,6 +645,32 @@ describe('HashedConnectorsManager', () => {
             assert.strictEqual(config[startupTimeKey], startTime);
         });
 
+        it('should enable the patched connector settings in place, keeping the connector offset', async () => {
+            const manager = newManager(1);
+            const [spec] = manager._connectorSpecs;
+            const patchedSettings = [
+                'key.converter',
+                'output.key.string.fields',
+                'offset.resume.token.fast.path',
+                'topic.namespace.map.constant',
+            ];
+            const previousConfig = Object.fromEntries(
+                Object.entries(spec.config).filter(([key]) => !patchedSettings.includes(key)),
+            );
+            kafkaConnect.add(spec.name, {
+                config: { ...previousConfig, 'offset.partition.name': 'partition-live' },
+            });
+            await reconcile(manager);
+            assert.deepStrictEqual(kafkaConnect.callsOf('update'), [spec.name]);
+            const { config } = kafkaConnect.connectors[spec.name];
+            assert.deepStrictEqual(
+                patchedSettings.map(key => config[key]),
+                ['org.apache.kafka.connect.storage.StringConverter', 'ns.coll,key', true, true],
+            );
+            assert.strictEqual(config['topic.namespace.map'], '{"*":"oplog"}');
+            assert.strictEqual(config['offset.partition.name'], 'partition-live');
+        });
+
         it('should update a failed connector whose settings drifted, rather than restart it', async () => {
             const manager = newManager(1);
             const [spec] = manager._connectorSpecs;

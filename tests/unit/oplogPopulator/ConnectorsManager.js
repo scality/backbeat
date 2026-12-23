@@ -52,6 +52,10 @@ const connectorConfig = {
             },
         ],
     }),
+    'key.converter': 'org.apache.kafka.connect.storage.StringConverter',
+    'output.key.string.fields': 'ns.coll,key',
+    'offset.resume.token.fast.path': true,
+    'topic.namespace.map.constant': true,
     'heartbeat.interval.ms': 10000,
 };
 

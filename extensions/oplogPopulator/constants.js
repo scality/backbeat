@@ -68,6 +68,11 @@ const constants = {
                 },
             ],
         }),
+        // settings added by the Zenko fork, ignored by a stock connector
+        'key.converter': 'org.apache.kafka.connect.storage.StringConverter',
+        'output.key.string.fields': 'ns.coll,key',
+        'offset.resume.token.fast.path': true,
+        'topic.namespace.map.constant': true,
     },
 };
 
