@@ -59,19 +59,24 @@ describe('HashedPipelineFactory', function () {
         await client.close();
     });
 
-    it('should route each bucket to exactly one connector, and nothing else', async () => {
+    it('should route each bucket to exactly one connector, and only events with object metadata', async () => {
         for (const bucket of buckets) {
             await db.collection(bucket).insertOne({ _id: 'key', value: { key: 'key' } });
         }
         await db.collection(buckets[0]).updateOne({ _id: 'key' }, { $set: { value: { key: 'key2' } } });
+        // deletion mark, then the delete itself
+        await db.collection(buckets[0]).replaceOne({ _id: 'key' }, { value: { key: 'key2', deleted: 'token' } });
         await db.collection(buckets[0]).deleteOne({ _id: 'key' });
+        // events without object metadata
+        await db.collection(buckets[1]).updateOne({ _id: 'key' }, { $set: { 'value.isPHD': true } });
+        await db.collection(buckets[1]).insertOne({ _id: 'placeholder', value: { isPHD: true } });
         for (const name of excluded) {
             await db.collection(name).insertOne({ _id: 'key', value: { key: 'key' } });
         }
         await db.createCollection('hashed-ddl');
         await db.collection('hashed-ddl').drop();
 
-        const events = await collect(streams, buckets.length + 1, 30000);
+        const events = await collect(streams, buckets.length + 2, 30000);
 
         const connectorOf = new Map();
         events.forEach((connectorEvents, index) =>
@@ -79,7 +84,7 @@ describe('HashedPipelineFactory', function () {
                 const coll = event.ns.coll;
                 assert(!excluded.includes(coll), `${coll} should be excluded`);
                 assert(
-                    ['insert', 'update'].includes(event.operationType),
+                    ['insert', 'update', 'replace'].includes(event.operationType),
                     `${event.operationType} event should be filtered`,
                 );
                 assert.strictEqual(connectorOf.get(coll) ?? index, index, `${coll} spread over connectors`);
@@ -87,7 +92,7 @@ describe('HashedPipelineFactory', function () {
             }),
         );
         assert.deepStrictEqual([...connectorOf.keys()].sort(), [...buckets].sort());
-        assert.strictEqual(events.flat().length, buckets.length + 1);
+        assert.strictEqual(events.flat().length, buckets.length + 2);
         events.forEach((connectorEvents, index) =>
             assert(connectorEvents.length > 0, `connector ${index} got no bucket`),
         );
