@@ -28,6 +28,20 @@ const constants = {
     connectorUpdatedEvent: 'connector-updated',
     bucketRemovedFromConnectorEvent: 'bucket-removed',
     connectorsReconciledEvent: 'connectors-reconciled',
+    // connector output settings by `connectorOutputFormat`
+    connectorOutputFormats: {
+        json: {
+            // JSON output converter config
+            // Using a string converter to avoid getting an over-stringified
+            // JSON that is returned by default
+            'output.format.value': 'json',
+            'value.converter': 'org.apache.kafka.connect.storage.StringConverter',
+        },
+        bson: {
+            'output.format.value': 'bson',
+            'value.converter': 'org.apache.kafka.connect.converters.ByteArrayConverter',
+        },
+    },
     defaultConnectorConfig: {
         'connector.class': 'com.mongodb.kafka.connect.MongoSourceConnector',
         'pipeline': '[]',
@@ -35,12 +49,7 @@ const constants = {
         // If no timestamp is provided, the startup mode will be equivalent
         // to 'latest' which will pick up from the latest event in the oplog
         'startup.mode': 'timestamp',
-        // JSON output converter config
-        // Using a string converter to avoid getting an over-stringified
-        // JSON that is returned by default
-        'output.format.value': 'json',
         'value.converter.schemas.enable': false,
-        'value.converter': 'org.apache.kafka.connect.storage.StringConverter',
         'output.format.key': 'schema',
         'output.schema.key': JSON.stringify({
             type: 'record',
