@@ -341,12 +341,10 @@ const version = (type = 'put', flags = {}) => ({
             await bucket.tag('obj', 'null', 'v1');
             await bucket.drain();
             await bucket.delete('obj', 'null');
-            // the stripping stage gives an empty value to the updates of
-            // single fields: the placeholder update yields an empty put. The
-            // deleted flag set on each key just before its delete is skipped,
-            // so the placeholder delete still follows the version key delete
-            assert.deepStrictEqual(await bucket.drain(), [master('put'), version('delete', { isNull: true })]);
-            assert.strictEqual(bucket.drained[0].value, '{}');
+            // the placeholder update only sets single fields, without object
+            // metadata: the connector stage drops it before the stripping
+            // stage could turn it into an empty put
+            assert.deepStrictEqual(await bucket.drain(), [version('delete', { isNull: true })]);
         });
 
         it('delete of a non-current null version then of the current version', async () => {

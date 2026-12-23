@@ -30,6 +30,10 @@ class HashedPipelineFactory extends PipelineFactory {
             $match: {
                 'ns.coll': { $not: { $regex: internalCollectionsRegex } },
                 'operationType': { $in: hashedOperationTypes },
+                '$or': [
+                    { 'fullDocument.value.key': { $exists: true } },
+                    { 'updateDescription.updatedFields.value': { $exists: true } },
+                ],
                 // $mod keeps the sign of the (signed 64-bit) hash: connector k
                 // gets the remainders k and k - nbConnectors
                 '$expr': {
