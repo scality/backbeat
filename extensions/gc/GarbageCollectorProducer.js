@@ -1,5 +1,6 @@
 'use strict';
 
+const { promisify } = require('util');
 const { Logger } = require('werelogs');
 
 const BackbeatProducer = require('../../lib/BackbeatProducer');
@@ -45,6 +46,17 @@ class GarbageCollectorProducer {
             }
             return undefined;
         });
+    }
+
+    /**
+     * Flush the pending entries and close the producer.
+     * @return {Promise<undefined>} resolved once closed
+     */
+    async close() {
+        if (!this._producer) {
+            return;
+        }
+        await promisify(this._producer.close.bind(this._producer))();
     }
 
     /**

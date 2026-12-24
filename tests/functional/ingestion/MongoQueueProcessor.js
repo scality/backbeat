@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('assert');
+const { promisify } = require('util');
 const async = require('async');
 const sinon = require('sinon');
 const { ObjectMD, BucketInfo } = require('@scality/arsenal').models;
@@ -60,7 +61,8 @@ const mockReplicationInfo = {
 };
 
 class MongoClientMock {
-    constructor() {
+    constructor(isIngestionBucket) {
+        this._isIngestionBucket = isIngestionBucket;
         this._added = [];
         this._deleted = [];
     }
@@ -107,9 +109,7 @@ class MongoClientMock {
                 lifecycleConfiguration: null,
                 uid: 'ecf97531-3627-4fac-9492-e53e9dfc9470',
                 isNFS: null,
-                ingestion: {
-                    status: 'enabled',
-                },
+                ingestion: this._isIngestionBucket ? { status: 'enabled' } : null,
             },
         };
         if (!store[bucket]) {
@@ -170,13 +170,17 @@ class MongoClientMock {
 class MongoQueueProcessorMock extends MongoQueueProcessor {
     start() {
         // mocks
-        this._mongoClient = new MongoClientMock();
+        this._mongoClient = new MongoClientMock(this.mongoProcessorConfig.mode !== 'dr');
         this._mProducer = {
             close: () => {},
             publishMetrics: (metric, type, ext) => {
                 this.addToMetricsStore({ metric, type, ext });
             },
         };
+        this._gcProducer = {
+            publishActionEntry: entry => this._gcEntries.push(entry),
+        };
+        this._gcEntries = [];
         this._bootstrapList = bootstrapList;
         this._metricsStore = [];
         this._startMetricsReporting();
@@ -192,6 +196,7 @@ class MongoQueueProcessorMock extends MongoQueueProcessor {
 
     reset() {
         this._accruedMetrics = {};
+        this._gcEntries = [];
         this._mongoClient.reset();
     }
 
@@ -205,6 +210,10 @@ class MongoQueueProcessorMock extends MongoQueueProcessor {
 
     getDeleted() {
         return this._mongoClient.getDeleted();
+    }
+
+    getGcEntries() {
+        return this._gcEntries;
     }
 
     getMetricsStore() {
@@ -602,6 +611,7 @@ describe('MongoQueueProcessor', function mqp() {
                 err => {
                     assert.ifError(err);
                     sinon.assert.notCalled(getObject);
+                    assert.deepStrictEqual(mqp.getGcEntries(), []);
 
                     const added = mqp.getAdded();
                     assert.strictEqual(added.length, 1);
@@ -822,19 +832,23 @@ describe('MongoQueueProcessor', function mqp() {
             {
                 title: ' with bucket notification',
                 patchBucketInfo: (bucketInfo, next) =>
-                    next(null, {
-                        ...bucketInfo,
-                        notificationConfiguration: new NotificationConfiguration(),
-                    }),
+                    next(
+                        null,
+                        Object.assign(bucketInfo, { notificationConfiguration: new NotificationConfiguration() }),
+                    ),
                 options: { versionId: VERSION_ID },
             },
             {
                 title: ' with lifecycle configuration',
                 patchBucketInfo: (bucketInfo, next) =>
-                    next(null, {
-                        ...bucketInfo,
-                        lifecycleConfiguration: new LifecycleConfiguration(null, null, { replicationEndpoints: [] }),
-                    }),
+                    next(
+                        null,
+                        Object.assign(bucketInfo, {
+                            lifecycleConfiguration: new LifecycleConfiguration(null, null, {
+                                replicationEndpoints: [],
+                            }),
+                        }),
+                    ),
                 options: { doesNotNeedOpogUpdate: true, versionId: VERSION_ID },
             },
         ].forEach(({ title, patchBucketInfo, options }) =>
@@ -866,6 +880,25 @@ describe('MongoQueueProcessor', function mqp() {
                 );
             }),
         );
+
+        it('should leave the data of a deleted object to the source', done => {
+            // the object is still stored on the source location, which the
+            // source system reclaims itself
+            const versionKey = `${KEY}${VID_SEP}${VERSION_ID}`;
+            const entry = new DeleteOpQueueEntry(BUCKET, versionKey);
+            async.waterfall(
+                [
+                    next => mongoClient.getBucketAttributes(BUCKET, fakeLogger, next),
+                    (bucketInfo, next) => mqp._processDeleteOpQueueEntry(fakeLogger, entry, LOCATION, bucketInfo, next),
+                ],
+                err => {
+                    assert.ifError(err);
+                    assert.strictEqual(mqp.getDeleted().length, 1);
+                    assert.strictEqual(mqp.getGcEntries().length, 0);
+                    done();
+                },
+            );
+        });
 
         it('should delete an existing non versioned object from mongo', done => {
             const objmd = new ObjectMD().setKey(KEY).setDataStoreName(LOCATION);
@@ -1181,6 +1214,7 @@ describe('MongoQueueProcessor in dr mode', function drMode() {
             assert.strictEqual(objVal.location[0].dataStoreName, LOCATION);
             // mutable metadata from the entry
             assert.strictEqual(objVal.legalHold, true);
+            assert.deepStrictEqual(mqp.getGcEntries(), []);
             done();
         });
     });
@@ -1346,6 +1380,192 @@ describe('MongoQueueProcessor in dr mode', function drMode() {
                 done();
             },
         );
+    });
+
+    describe('reclaiming the data of a deleted object', () => {
+        const LOCAL_PART = {
+            key: 'pulled-data-key',
+            size: 12,
+            start: 0,
+            dataStoreName: LOCATION,
+            dataStoreETag: '1:9e107d9d372bb6826bd81d3542a419d6',
+        };
+
+        function deleteStored(key, objMD, next) {
+            sinon.stub(mongoClient, 'getObject').yields(null, objMD._data);
+            async.waterfall(
+                [
+                    cb => mongoClient.getBucketAttributes(BUCKET, fakeLogger, cb),
+                    (bucketInfo, cb) =>
+                        mqp._processDeleteOpQueueEntry(
+                            fakeLogger,
+                            new DeleteOpQueueEntry(BUCKET, key),
+                            LOCATION,
+                            bucketInfo,
+                            cb,
+                        ),
+                ],
+                next,
+            );
+        }
+
+        const storedVersion = () =>
+            new ObjectMD()
+                .setKey(KEY)
+                .setVersionId(VERSION_ID)
+                .setOwnerId('source-owner-id')
+                .setContentMd5('9e107d9d372bb6826bd81d3542a419d6')
+                .setLastModified('2026-09-01T10:00:00.000Z');
+
+        it('should reclaim the data pulled to this site', done => {
+            const objMD = storedVersion().setDataStoreName(LOCATION).setLocation([LOCAL_PART]);
+
+            deleteStored(`${KEY}${VID_SEP}${VERSION_ID}`, objMD, err => {
+                assert.ifError(err);
+                assert.strictEqual(mqp.getDeleted().length, 1);
+
+                const gcEntries = mqp.getGcEntries();
+                assert.strictEqual(gcEntries.length, 1);
+                const gcEntry = gcEntries[0];
+                assert.strictEqual(gcEntry.getActionType(), 'deleteData');
+                assert.deepStrictEqual(gcEntry.getAttribute('target.locations'), [LOCAL_PART]);
+                assert.strictEqual(gcEntry.getAttribute('target.owner'), 'source-owner-id');
+                assert.deepStrictEqual(gcEntry.getAttribute('source'), {
+                    bucket: BUCKET,
+                    objectKey: KEY,
+                    storageClass: LOCATION,
+                });
+                assert.strictEqual(gcEntry.getAttribute('serviceName'), 'md-ingestion');
+                assert.strictEqual(gcEntry.getContextAttribute('versionId'), encode(VERSION_ID));
+                assert.strictEqual(gcEntry.getContextAttribute('ruleType'), 'pullReplication');
+                done();
+            });
+        });
+
+        it('should not reclaim the data of a version still on the source', done => {
+            const objMD = storedVersion()
+                .setDataStoreName(CRR_LOCATION)
+                .setLocation([{ ...LOCAL_PART, dataStoreName: CRR_LOCATION }]);
+
+            deleteStored(`${KEY}${VID_SEP}${VERSION_ID}`, objMD, err => {
+                assert.ifError(err);
+                assert.strictEqual(mqp.getDeleted().length, 1);
+                assert.strictEqual(mqp.getGcEntries().length, 0);
+                done();
+            });
+        });
+
+        it('should not reclaim the data of a cold object', done => {
+            // restored: the data comes back as a local part of a cold object
+            const objMD = storedVersion()
+                .setDataStoreName('location-dmf-v1')
+                .setArchive(mockArchive)
+                .setLocation([LOCAL_PART]);
+
+            deleteStored(`${KEY}${VID_SEP}${VERSION_ID}`, objMD, err => {
+                assert.ifError(err);
+                assert.strictEqual(mqp.getDeleted().length, 1);
+                assert.strictEqual(mqp.getGcEntries().length, 0);
+                done();
+            });
+        });
+
+        it('should leave the data of a master to its version', done => {
+            const objMD = storedVersion().setDataStoreName(LOCATION).setLocation([LOCAL_PART]);
+
+            deleteStored(KEY, objMD, err => {
+                assert.ifError(err);
+                assert.strictEqual(mqp.getDeleted().length, 1);
+                assert.strictEqual(mqp.getGcEntries().length, 0);
+                done();
+            });
+        });
+    });
+
+    describe('reclaiming the data of a replaced object', () => {
+        const processPut = promisify(processEntry);
+        const localPart = { dataStoreName: LOCATION, key: 'local-data', size: 12, dataStoreVersionId: 'old' };
+        const replacement = parts =>
+            new ObjectQueueEntry(
+                BUCKET,
+                KEY,
+                new ObjectMD()
+                    .setKey(KEY)
+                    .setDataStoreName(LOCATION)
+                    .setLocation(parts)
+                    .setLastModified('2026-09-02T10:00:00.000Z'),
+            );
+
+        function storeObject(parts, versionId) {
+            const objMD = new ObjectMD()
+                .setKey(KEY)
+                .setDataStoreName(LOCATION)
+                .setLocation(parts)
+                .setLastModified('2026-09-01T10:00:00.000Z');
+            if (versionId) {
+                objMD.setVersionId(versionId);
+            }
+            sinon.stub(mongoClient, 'getObject').yields(null, objMD.getValue());
+        }
+
+        it('should reclaim old hot data when the data locations change', async () => {
+            const archivedAndTransitioning = new ObjectMD()
+                .setKey(KEY)
+                .setDataStoreName(LOCATION)
+                .setLocation([localPart])
+                .setArchive(mockArchive)
+                .setTransitionInProgress(true)
+                .setLastModified('2026-09-01T10:00:00.000Z');
+            sinon.stub(mongoClient, 'getObject').yields(null, archivedAndTransitioning.getValue());
+
+            await processPut(replacement([{ ...localPart, key: 'new-data', dataStoreVersionId: 'new' }]));
+
+            const entries = mqp.getGcEntries();
+            assert.strictEqual(entries.length, 1);
+            assert.deepStrictEqual(entries[0].getAttribute('target.locations'), [localPart]);
+        });
+
+        it('should only reclaim the parts the replacement no longer references', async () => {
+            const keptPart = { ...localPart, key: 'kept-data', start: 12 };
+            storeObject([localPart, keptPart]);
+
+            // the kept part may come back with other fields, as on a self-copy of an encrypted object
+            await processPut(
+                replacement([
+                    { ...keptPart, masterKeyId: 'kms-key', algorithm: 'aws:kms' },
+                    { ...localPart, key: 'new-data' },
+                ]),
+            );
+
+            const entries = mqp.getGcEntries();
+            assert.strictEqual(entries.length, 1);
+            assert.deepStrictEqual(entries[0].getAttribute('target.locations'), [localPart]);
+        });
+
+        it('should not reclaim anything when the replacement keeps all the parts', async () => {
+            storeObject([localPart]);
+
+            await processPut(replacement([{ ...localPart, masterKeyId: 'kms-key', algorithm: 'aws:kms' }]));
+
+            assert.strictEqual(mqp.getAdded().length, 1);
+            assert.deepStrictEqual(mqp.getGcEntries(), []);
+        });
+
+        it('should not reclaim data when the metadata put fails', async () => {
+            storeObject([localPart]);
+            sinon.stub(mongoClient, 'putObject').yields(errors.InternalError);
+
+            await assert.rejects(processPut(replacement([{ ...localPart, key: 'new-data' }])), errors.InternalError);
+            assert.deepStrictEqual(mqp.getGcEntries(), []);
+        });
+
+        it('should not reclaim data that belongs to a version on a master write', async () => {
+            storeObject([localPart], VERSION_ID);
+
+            await processPut(replacement([{ ...localPart, key: 'new-data' }]));
+            assert.strictEqual(mqp.getAdded().length, 1);
+            assert.deepStrictEqual(mqp.getGcEntries(), []);
+        });
     });
 
     // a cold object with no version of its own, restored on this site

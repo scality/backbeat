@@ -194,7 +194,8 @@ class GarbageCollectorTask extends BackbeatTask {
         };
 
         return this._batchDeleteData(params, entry, log, err => {
-            // ruleType can be either `transition` or `restore` (for restore-expiration)
+            // ruleType is `transition`, `restore` (for restore-expiration), or the
+            // mongo-processor's origin for the data a deleted or replaced object left
             GarbageCollectorMetrics.onS3Request(log, 'batchdelete', ruleType, err);
             entry.setEnd(err);
             log.info('action execution ended', entry.getLogInfo());
