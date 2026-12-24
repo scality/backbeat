@@ -1,7 +1,6 @@
 'use strict';
 
 const async = require('async');
-const { isDeepStrictEqual } = require('util');
 
 const Logger = require('werelogs').Logger;
 const errors = require('@scality/arsenal').errors;
@@ -26,6 +25,21 @@ const locationsConfig = require('../../conf/locationConfig.json') || {};
 
 // batch metrics by location and send to kafka metrics topic every 5 seconds
 const METRIC_REPORT_INTERVAL_MS = process.env.CI === 'true' ? 1000 : 5000;
+
+/**
+ * The data locations of a replaced object which its replacement no longer
+ * references. A part is identified by its location and key, as cloudserver
+ * does: the replacement may carry the same part with other fields.
+ *
+ * @param {Object[]} [previous] - data locations of the replaced object
+ * @param {Object[]} [current] - data locations of its replacement
+ * @return {Object[]} parts of `previous` missing from `current`
+ */
+function orphanedLocations(previous, current) {
+    const partId = ({ dataStoreName, key }) => `${dataStoreName}|${key}`;
+    const kept = new Set((current || []).map(partId));
+    return (previous || []).filter(part => !kept.has(partId(part)));
+}
 
 // TODO - ADD PREFIX BASED ON SOURCE
 // april 6, 2018
@@ -372,7 +386,14 @@ class MongoQueueProcessor {
                         if (err) {
                             return cb(err);
                         }
-                        this._reclaimObjectData(log, sourceEntry, bucketInfo, zenkoObjMd, versionId);
+                        this._reclaimObjectData(
+                            log,
+                            sourceEntry,
+                            bucketInfo,
+                            zenkoObjMd,
+                            versionId,
+                            zenkoObjMd.location,
+                        );
                         return cb();
                     });
                 },
@@ -412,11 +433,12 @@ class MongoQueueProcessor {
      * @param {BucketInfo} bucketInfo - bucket info object
      * @param {Object} objMD - metadata before the operation
      * @param {string|null|undefined} versionId - version targeted by the operation
+     * @param {Object[]} locations - data locations of objMD no longer referenced
      * @return {undefined}
      */
-    _reclaimObjectData(log, sourceEntry, bucketInfo, objMD, versionId) {
+    _reclaimObjectData(log, sourceEntry, bucketInfo, objMD, versionId, locations) {
         // A master read can return a copy of the latest version, even if the master doesn't exist.
-        if (!objMD.location?.length || (!versionId && objMD.versionId)) {
+        if (!locations?.length || (!versionId && objMD.versionId)) {
             return;
         }
 
@@ -438,7 +460,7 @@ class MongoQueueProcessor {
                 bucket,
                 objectKey,
                 versionId,
-                locations: objMD.location,
+                locations,
             });
             return;
         }
@@ -461,7 +483,7 @@ class MongoQueueProcessor {
             })
             .setAttribute('serviceName', 'md-ingestion')
             .setAttribute('target.owner', objMD['owner-id'])
-            .setAttribute('target.locations', objMD.location);
+            .setAttribute('target.locations', locations);
 
         this._gcProducer.publishActionEntry(gcEntry);
     }
@@ -548,8 +570,15 @@ class MongoQueueProcessor {
                     });
                     return done(err);
                 }
-                if (zenkoObjMd && !isDeepStrictEqual(zenkoObjMd.location, objVal.location)) {
-                    this._reclaimObjectData(log, sourceEntry, bucketInfo, zenkoObjMd, params.versionId);
+                if (zenkoObjMd) {
+                    this._reclaimObjectData(
+                        log,
+                        sourceEntry,
+                        bucketInfo,
+                        zenkoObjMd,
+                        params.versionId,
+                        orphanedLocations(zenkoObjMd.location, objVal.location),
+                    );
                 }
                 this._produceMetricCompletionEntry(location);
                 log.end().info('object metadata put to mongo', {

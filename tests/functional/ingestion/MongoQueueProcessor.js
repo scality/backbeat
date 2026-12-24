@@ -1524,6 +1524,32 @@ describe('MongoQueueProcessor in dr mode', function drMode() {
             assert.deepStrictEqual(entries[0].getAttribute('target.locations'), [localPart]);
         });
 
+        it('should only reclaim the parts the replacement no longer references', async () => {
+            const keptPart = { ...localPart, key: 'kept-data', start: 12 };
+            storeObject([localPart, keptPart]);
+
+            // the kept part may come back with other fields, as on a self-copy of an encrypted object
+            await processPut(
+                replacement([
+                    { ...keptPart, masterKeyId: 'kms-key', algorithm: 'aws:kms' },
+                    { ...localPart, key: 'new-data' },
+                ]),
+            );
+
+            const entries = mqp.getGcEntries();
+            assert.strictEqual(entries.length, 1);
+            assert.deepStrictEqual(entries[0].getAttribute('target.locations'), [localPart]);
+        });
+
+        it('should not reclaim anything when the replacement keeps all the parts', async () => {
+            storeObject([localPart]);
+
+            await processPut(replacement([{ ...localPart, masterKeyId: 'kms-key', algorithm: 'aws:kms' }]));
+
+            assert.strictEqual(mqp.getAdded().length, 1);
+            assert.deepStrictEqual(mqp.getGcEntries(), []);
+        });
+
         it('should not reclaim data when the metadata put fails', async () => {
             storeObject([localPart]);
             sinon.stub(mongoClient, 'putObject').yields(errors.InternalError);

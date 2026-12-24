@@ -351,7 +351,7 @@ describe('MongoQueueProcessor._reclaimObjectData', () => {
             dataStoreName: 'us-east-1',
         };
 
-        assert.doesNotThrow(() => proc._reclaimObjectData(log, _makeEntry(), bucketInfo, objMD, 'vid'));
+        assert.doesNotThrow(() => proc._reclaimObjectData(log, _makeEntry(), bucketInfo, objMD, 'vid', objMD.location));
         sinon.assert.calledOnce(log.warn);
     });
 });
