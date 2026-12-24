@@ -1,5 +1,42 @@
-const { errors } = require('@scality/arsenal');
+const { errors, versioning } = require('@scality/arsenal');
 const { wildCardForAllBuckets } = require('../constants');
+
+const { DbPrefixes, VersionId } = versioning.VersioningConstants;
+
+const v1Prefixes = [DbPrefixes.Master, DbPrefixes.Version];
+// both prefixes are ASCII and of the same length
+const v1PrefixLength = DbPrefixes.Master.length;
+
+// base object key of an event from its document key, the same for every document of an object
+const objectKeyExpression = {
+    $let: {
+        vars: { id: '$documentKey._id' },
+        in: {
+            $cond: {
+                if: { $eq: [{ $type: '$$id' }, 'string'] },
+                then: {
+                    $first: {
+                        $split: [
+                            {
+                                $cond: {
+                                    if: {
+                                        $or: v1Prefixes.map(prefix => ({
+                                            $eq: [{ $indexOfBytes: ['$$id', prefix, 0, v1PrefixLength] }, 0],
+                                        })),
+                                    },
+                                    then: { $substrBytes: ['$$id', v1PrefixLength, -1] },
+                                    else: '$$id',
+                                },
+                            },
+                            VersionId.Separator,
+                        ],
+                    },
+                },
+                else: null,
+            },
+        },
+    },
+};
 
 /**
  * @class PipelineFactory
@@ -61,26 +98,19 @@ class PipelineFactory {
      * Makes new connector pipeline that includes
      * buckets assigned to this connector.
      * @param {string[] | undefined} buckets buckets assigned to this connector
-     * @returns {string} new connector pipeline
+     * @returns {object[]} new connector pipeline
      */
     getPipeline(buckets) {
         const stage = this.getPipelineStage(buckets);
         if (!stage) {
-            return JSON.stringify([]);
+            return [];
         }
         const pipeline = [
             stage,
-            // Synthesise a top-level 'key' from fullDocument.value.key
-            // (insert/replace) or updateDescription.updatedFields.value.key
-            // (update). Relies on object MD writes always $set-ing the whole
-            // 'value' subdocument; a partial dotted $set would mis-partition.
-            // See BB-768 (superseded SMT alternative in PR #2741).
+            // Synthesise a top-level 'key', used as Kafka message key with the
+            // bucket so that the events of an object stay ordered
             {
-                $addFields: {
-                    key: {
-                        $ifNull: ['$fullDocument.value.key', '$updateDescription.updatedFields.value.key'],
-                    },
-                },
+                $addFields: { key: objectKeyExpression },
             },
         ];
         if (this._locationStrippingBytesThreshold > 0) {
@@ -108,7 +138,7 @@ class PipelineFactory {
                 },
             });
         }
-        return JSON.stringify(pipeline);
+        return pipeline;
     }
 
     /**
@@ -121,5 +151,7 @@ class PipelineFactory {
         throw errors.NotImplemented;
     }
 }
+
+PipelineFactory.objectKeyExpression = objectKeyExpression;
 
 module.exports = PipelineFactory;

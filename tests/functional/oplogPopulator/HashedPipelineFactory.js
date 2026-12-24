@@ -1,5 +1,6 @@
 const assert = require('assert');
 const { MongoClient } = require('mongodb');
+const { DbPrefixes, VersionId } = require('@scality/arsenal').versioning.VersioningConstants;
 
 const testConfig = require('../../config.json');
 const HashedPipelineFactory = require('../../../extensions/oplogPopulator/pipeline/HashedPipelineFactory');
@@ -49,7 +50,7 @@ describe('HashedPipelineFactory', function () {
         const { operationTime } = await db.command({ ping: 1 });
         const factory = new HashedPipelineFactory(0);
         streams = [...Array(nbConnectors).keys()].map(index =>
-            db.watch(JSON.parse(factory.getPipeline({ nbConnectors, index })), { startAtOperationTime: operationTime }),
+            db.watch(factory.getPipeline({ nbConnectors, index }), { startAtOperationTime: operationTime }),
         );
     });
 
@@ -59,7 +60,21 @@ describe('HashedPipelineFactory', function () {
         await client.close();
     });
 
-    it('should route each bucket to exactly one connector, and nothing else', async () => {
+    // checks that every event of an object went to the same connector, and
+    // returns the connector index of each object
+    function connectorOfObjects(events) {
+        const connectorOf = new Map();
+        events.forEach((connectorEvents, index) =>
+            connectorEvents.forEach(event => {
+                const object = `${event.ns.coll}/${event.key}`;
+                assert.strictEqual(connectorOf.get(object) ?? index, index, `${object} spread over connectors`);
+                connectorOf.set(object, index);
+            }),
+        );
+        return connectorOf;
+    }
+
+    it('should route each object to exactly one connector, and nothing else', async () => {
         for (const bucket of buckets) {
             await db.collection(bucket).insertOne({ _id: 'key', value: { key: 'key' } });
         }
@@ -73,23 +88,40 @@ describe('HashedPipelineFactory', function () {
 
         const events = await collect(streams, buckets.length + 1, 30000);
 
-        const connectorOf = new Map();
-        events.forEach((connectorEvents, index) =>
-            connectorEvents.forEach(event => {
-                const coll = event.ns.coll;
-                assert(!excluded.includes(coll), `${coll} should be excluded`);
-                assert(
-                    ['insert', 'update'].includes(event.operationType),
-                    `${event.operationType} event should be filtered`,
-                );
-                assert.strictEqual(connectorOf.get(coll) ?? index, index, `${coll} spread over connectors`);
-                connectorOf.set(coll, index);
-            }),
-        );
-        assert.deepStrictEqual([...connectorOf.keys()].sort(), [...buckets].sort());
+        events.flat().forEach(event => {
+            assert(!excluded.includes(event.ns.coll), `${event.ns.coll} should be excluded`);
+            assert(
+                ['insert', 'update'].includes(event.operationType),
+                `${event.operationType} event should be filtered`,
+            );
+        });
+        assert.deepStrictEqual([...new Set(events.flat().map(event => event.ns.coll))].sort(), [...buckets].sort());
+        assert.strictEqual(connectorOfObjects(events).size, buckets.length);
         assert.strictEqual(events.flat().length, buckets.length + 1);
         events.forEach((connectorEvents, index) =>
-            assert(connectorEvents.length > 0, `connector ${index} got no bucket`),
+            assert(connectorEvents.length > 0, `connector ${index} got no object`),
+        );
+    });
+
+    it('should spread the objects of one bucket over all connectors', async () => {
+        const coll = db.collection('hashed-hot-bucket');
+        const nbObjects = 30;
+        // metadata writes of a versioned put on a v1 bucket, then of a version
+        // deletion that leaves a placeholder master (partial $set) behind
+        for (let i = 0; i < nbObjects; i++) {
+            const name = `object-${i}`;
+            const masterKey = `${DbPrefixes.Master}${name}`;
+            await coll.insertOne({ _id: `${DbPrefixes.Version}${name}${VersionId.Separator}v1`, value: { key: name } });
+            await coll.updateOne({ _id: masterKey }, { $set: { value: { key: name } } }, { upsert: true });
+            await coll.updateOne({ _id: masterKey }, { $set: { 'value.isPHD': true } });
+        }
+
+        const events = await collect(streams, nbObjects * 3, 30000);
+
+        assert.strictEqual(events.flat().length, nbObjects * 3);
+        assert.strictEqual(connectorOfObjects(events).size, nbObjects);
+        events.forEach((connectorEvents, index) =>
+            assert(connectorEvents.length > 0, `connector ${index} got no object`),
         );
     });
 });

@@ -51,7 +51,7 @@ function sleep(ms) {
  * @class HashedConnectorsManager
  *
  * @classdesc Keeps a fixed number N of hashed connectors: connector k
- * ingests the bucket collections whose name hashes to k modulo N.
+ * ingests the objects whose bucket and object key hash to k modulo N.
  */
 class HashedConnectorsManager {
     /**
@@ -83,7 +83,12 @@ class HashedConnectorsManager {
         const pipelineFactory = new HashedPipelineFactory(config.locationStrippingBytesThreshold);
         this._connectorSpecs = [...Array(this._nbConnectors).keys()].map(index => {
             const pipeline = pipelineFactory.getPipeline({ nbConnectors: this._nbConnectors, index });
-            const name = this._nameGenerator.hashedName({ nbConnectors: this._nbConnectors, index, pipeline });
+            const serializedPipeline = JSON.stringify(pipeline);
+            const name = this._nameGenerator.hashedName({
+                nbConnectors: this._nbConnectors,
+                index,
+                pipeline: serializedPipeline,
+            });
             const connectorConfig = buildConnectorConfig({
                 name,
                 database: params.database,
@@ -91,7 +96,7 @@ class HashedConnectorsManager {
                 oplogTopic: config.topic,
                 heartbeatIntervalMs: config.heartbeatIntervalMs,
             });
-            return { index, name, config: { ...connectorConfig, pipeline } };
+            return { index, name, match: pipeline[0], config: { ...connectorConfig, pipeline: serializedPipeline } };
         });
         this._connectorSpecsByName = new Map(this._connectorSpecs.map(spec => [spec.name, spec]));
     }
@@ -135,8 +140,8 @@ class HashedConnectorsManager {
      * @param {Object} connectors connectors as listed by
      * `KafkaConnectWrapper.getConnectorsWithStatus()`
      * @returns {Object} `{ current, outdated, missing }`: `current` holds
-     * `{ connector, spec }`, `outdated` holds `{ connector, parsedName }`
-     * (null for a connector that is not hashed), with `ListedConnector`
+     * `{ connector, spec }`, `outdated` holds `{ connector, index }`
+     * (see `_coveredIndex`), with `ListedConnector`
      * connectors, and `missing` holds connector specs
      */
     _classify(connectors) {
@@ -151,7 +156,7 @@ class HashedConnectorsManager {
             if (spec) {
                 plan.current.push({ connector, spec });
             } else {
-                plan.outdated.push({ connector, parsedName: this._nameGenerator.parseHashed(name) });
+                plan.outdated.push({ connector, index: this._coveredIndex(connector) });
             }
         });
         plan.missing = this._connectorSpecs.filter(spec => !(spec.name in connectors));
@@ -323,10 +328,10 @@ class HashedConnectorsManager {
 
     /**
      * Creates the missing hashed connectors, from the oplog time reached by
-     * the outdated connectors covering their collections, or else from the
+     * the outdated connectors covering their objects, or else from the
      * current cluster time
      * @param {Object[]} missing specs of the connectors to create
-     * @param {Object[]} outdated stopped outdated connectors, `{ connector, parsedName }`
+     * @param {Object[]} outdated stopped outdated connectors, `{ connector, index }`
      * @returns {Promise<undefined>} undefined
      */
     async _createConnectors(missing, outdated) {
@@ -387,18 +392,36 @@ class HashedConnectorsManager {
     }
 
     /**
+     * Index whose objects an outdated connector covered: the index in its name
+     * when its `$match` (first pipeline stage) is still the one of that index
+     * @param {ListedConnector} connector outdated connector
+     * @returns {number|null} index, or null if it may have covered any index
+     */
+    _coveredIndex(connector) {
+        const parsedName = this._nameGenerator.parseHashed(connector.name);
+        const spec = parsedName && this._connectorSpecs[parsedName.index];
+        if (!spec) {
+            return null;
+        }
+        try {
+            const match = JSON.parse(connector.config.pipeline)[0];
+            return util.isDeepStrictEqual(match, spec.match) ? parsedName.index : null;
+        } catch {
+            return null;
+        }
+    }
+
+    /**
      * Start oplog time of a missing connector: the earliest oplog time of
-     * the outdated connectors covering its collections, i.e. all of them
-     * except hashed connectors with the same N and another index
+     * the outdated connectors covering its objects, i.e. all of them except
+     * those that covered another index
      * @param {number} index index of the missing connector
-     * @param {Object[]} outdated stopped outdated connectors, `{ connector, parsedName }`
+     * @param {Object[]} outdated stopped outdated connectors, `{ connector, index }`
      * @returns {Object|null} `{ t, i }`, or null if none is known
      */
     _startTime(index, outdated) {
         const covering = outdated.filter(
-            ({ connector, parsedName }) =>
-                connector.oplogTime &&
-                (!parsedName || parsedName.nbConnectors !== this._nbConnectors || parsedName.index === index),
+            entry => entry.connector.oplogTime && (entry.index === null || entry.index === index),
         );
         return minTimestamp(covering.map(({ connector }) => connector.oplogTime));
     }

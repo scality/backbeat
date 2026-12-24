@@ -27,6 +27,21 @@ function resumeTokenAt(t, i = 0) {
 const logger = new werelogs.Logger('HashedConnectorsManager');
 const prefix = 'backbeat-oplog-';
 const nameGenerator = new ConnectorNameGenerator(prefix);
+
+// pipeline of a connector slicing by bucket only, as before slicing by object
+function bucketSlicedPipeline(nbConnectors, index) {
+    return JSON.stringify([
+        {
+            $match: {
+                'ns.coll': { $not: { $regex: '^(mpuShadowBucket|__).*' } },
+                'operationType': { $in: ['insert', 'update', 'replace'] },
+                '$expr': {
+                    $in: [{ $mod: [{ $toHashedIndexKey: '$ns.coll' }, nbConnectors] }, [index, index - nbConnectors]],
+                },
+            },
+        },
+    ]);
+}
 const startupTimeKey = 'startup.mode.timestamp.start.at.operation.time';
 
 function httpError(statusCode) {
@@ -276,15 +291,29 @@ describe('HashedConnectorsManager', () => {
         assert.deepStrictEqual(order, ['create', 'delete']);
     });
 
-    it('should replace each connector from its own offset when the pipeline changes', async () => {
-        const oldNames = connectorNames(2, 1000);
-        kafkaConnect.add(oldNames[0], { offsetTime: 500 });
-        kafkaConnect.add(oldNames[1], { offsetTime: 700 });
+    it('should replace each connector from its own offset when the pipeline changes after its $match', async () => {
+        const oldSpecs = newManager(2, 1000)._connectorSpecs;
+        kafkaConnect.add(oldSpecs[0].name, { config: oldSpecs[0].config, offsetTime: 500 });
+        kafkaConnect.add(oldSpecs[1].name, { config: oldSpecs[1].config, offsetTime: 700 });
         await reconcile(newManager(2));
         const names = connectorNames(2);
         assert.deepStrictEqual(Object.keys(kafkaConnect.connectors), names);
         assert.deepStrictEqual(startOf(names[0]), { t: 500, i: 0 });
         assert.deepStrictEqual(startOf(names[1]), { t: 700, i: 0 });
+    });
+
+    it('should start every connector from the earliest offset when the slicing changes', async () => {
+        [500, 700].forEach((offsetTime, index) => {
+            const pipeline = bucketSlicedPipeline(2, index);
+            kafkaConnect.add(nameGenerator.hashedName({ nbConnectors: 2, index, pipeline }), {
+                config: { pipeline },
+                offsetTime,
+            });
+        });
+        await reconcile(newManager(2));
+        const names = connectorNames(2);
+        assert.deepStrictEqual(Object.keys(kafkaConnect.connectors), names);
+        names.forEach(name => assert.deepStrictEqual(startOf(name), { t: 500, i: 0 }));
     });
 
     it('should start every connector from the earliest offset when the number of connectors changes', async () => {
@@ -686,13 +715,10 @@ describe('HashedConnectorsManager', () => {
                 const manager = newManager(2);
                 const [spec0, spec1] = manager._connectorSpecs;
                 const perBucket = `${prefix}source-connector-3f1c7a52-9b1e-4c1d-8f2e-6a7b8c9d0e1f`;
-                const connectors = listed([
-                    spec0.name,
-                    perBucket,
-                    named(4, 1),
-                    named(2, 1, '[edited]'),
-                    'other-connector',
-                ]);
+                const edited = named(2, 1, '[edited]');
+                const connectors = listed([spec0.name, perBucket, named(4, 1), edited, 'other-connector']);
+                // same $match as spec1, other stages edited
+                connectors[edited].info.config.pipeline = newManager(2, 1000)._connectorSpecs[1].config.pipeline;
                 const plan = manager._classify(connectors);
                 assert.deepStrictEqual(
                     plan.current.map(c => c.connector.name),
@@ -702,12 +728,12 @@ describe('HashedConnectorsManager', () => {
                 assert.strictEqual(plan.current[0].spec, spec0);
                 assert.deepStrictEqual(
                     plan.outdated.map(o => o.connector.name),
-                    [perBucket, named(4, 1), named(2, 1, '[edited]')],
+                    [perBucket, named(4, 1), edited],
                 );
                 assert(plan.outdated.every(o => o.connector instanceof ListedConnector));
                 assert.deepStrictEqual(
-                    plan.outdated.map(o => o.parsedName && o.parsedName.nbConnectors),
-                    [null, 4, 2],
+                    plan.outdated.map(o => o.index),
+                    [null, null, 1],
                 );
                 assert.deepStrictEqual(plan.missing, [spec1]);
             });
@@ -740,50 +766,64 @@ describe('HashedConnectorsManager', () => {
             });
         });
 
+        describe('_coveredIndex', () => {
+            const outdatedConnector = (name, pipeline) => new ListedConnector({ name, config: { pipeline } });
+            const specPipeline = (nbConnectors, index, threshold = 0) =>
+                newManager(nbConnectors, threshold)._connectorSpecs[index].config.pipeline;
+
+            it('should return the index of a connector whose pipeline only differs after its $match', () => {
+                const connector = outdatedConnector(named(2, 1, '[edited]'), specPipeline(2, 1, 1000));
+                assert.strictEqual(newManager(2)._coveredIndex(connector), 1);
+            });
+
+            [
+                { it: 'the slicing changes', name: named(2, 1), pipeline: () => bucketSlicedPipeline(2, 1) },
+                { it: 'the number of connectors changes', name: named(4, 1), pipeline: () => specPipeline(4, 1) },
+                { it: 'the pipeline cannot be read', name: named(2, 1), pipeline: () => '[edited' },
+                {
+                    it: 'the connector is not hashed',
+                    name: `${prefix}source-connector-3f1c7a52-9b1e-4c1d-8f2e-6a7b8c9d0e1f`,
+                    pipeline: () => '[]',
+                },
+            ].forEach(params => {
+                it(`should return null when ${params.it}`, () => {
+                    const connector = outdatedConnector(params.name, params.pipeline());
+                    assert.strictEqual(newManager(2)._coveredIndex(connector), null);
+                });
+            });
+        });
+
         describe('_startTime', () => {
             const at = t => ({ t, i: 0 });
-            const outdatedConnector = (parsedName, t) => {
+            const outdatedConnector = (index, t) => {
                 const connector = new ListedConnector({ name: 'c', config: {} });
                 connector.oplogTime = t === null ? null : at(t);
-                return { connector, parsedName };
+                return { connector, index };
             };
-            const hashedAt = (nbConnectors, index, t) =>
-                outdatedConnector({ nbConnectors, index, hash: '00000000' }, t);
 
-            it('should start each connector from the one it replaces', () => {
-                const manager = newManager(2);
-                const outdated = [hashedAt(2, 0, 10), hashedAt(2, 1, 20)];
+            it('should start each connector from the one that covered its index', () => {
+                const outdated = [outdatedConnector(0, 10), outdatedConnector(1, 20)];
                 assert.deepStrictEqual(
-                    [0, 1].map(index => manager._startTime(index, outdated)),
+                    [0, 1].map(index => newManager(2)._startTime(index, outdated)),
                     [at(10), at(20)],
                 );
             });
 
-            it('should start every connector from the earliest time when the number of connectors changes', () => {
-                const manager = newManager(2);
-                const outdated = [hashedAt(4, 0, 30), hashedAt(4, 3, 15)];
+            it('should account for connectors that may have covered any index in every connector', () => {
+                const outdated = [outdatedConnector(0, 10), outdatedConnector(1, 20), outdatedConnector(null, 15)];
                 assert.deepStrictEqual(
-                    [0, 1].map(index => manager._startTime(index, outdated)),
-                    [at(15), at(15)],
-                );
-            });
-
-            it('should account for per-bucket connectors in every hashed connector', () => {
-                const manager = newManager(2);
-                const outdated = [hashedAt(2, 0, 10), hashedAt(2, 1, 20), outdatedConnector(null, 15)];
-                assert.deepStrictEqual(
-                    [0, 1].map(index => manager._startTime(index, outdated)),
+                    [0, 1].map(index => newManager(2)._startTime(index, outdated)),
                     [at(10), at(15)],
                 );
             });
 
             it('should leave out connectors whose oplog time is unknown', () => {
-                const outdated = [outdatedConnector(null, null), hashedAt(2, 1, 20)];
+                const outdated = [outdatedConnector(null, null), outdatedConnector(1, 20)];
                 assert.deepStrictEqual(newManager(2)._startTime(1, outdated), at(20));
             });
 
             it('should have no start point for a connector no outdated connector covers', () => {
-                assert.strictEqual(newManager(2)._startTime(1, [hashedAt(2, 0, 10)]), null);
+                assert.strictEqual(newManager(2)._startTime(1, [outdatedConnector(0, 10)]), null);
             });
         });
     });

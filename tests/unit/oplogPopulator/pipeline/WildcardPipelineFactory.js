@@ -1,5 +1,6 @@
 const assert = require('assert');
 const WildcardPipelineFactory = require('../../../../extensions/oplogPopulator/pipeline/WildcardPipelineFactory');
+const { objectKeyExpression } = require('../../../../extensions/oplogPopulator/pipeline/PipelineFactory');
 const { constants } = require('@scality/arsenal');
 
 describe('WildcardPipelineFactory', () => {
@@ -35,20 +36,13 @@ describe('WildcardPipelineFactory', () => {
     describe('getPipeline', () => {
         it('should return the pipeline with buckets, key synthesis and location stripping', () => {
             const buckets = ['bucket1', 'bucket2'];
-            const result = wildcardPipelineFactory.getPipeline(buckets);
-            const pipeline = JSON.parse(result);
+            const pipeline = wildcardPipelineFactory.getPipeline(buckets);
 
             assert.strictEqual(pipeline.length, 3);
             assert.deepStrictEqual(pipeline[0], {
                 $match: { 'ns.coll': { $not: { $regex: '^(mpuShadowBucket|__).*' } } },
             });
-            assert.deepStrictEqual(pipeline[1], {
-                $addFields: {
-                    key: {
-                        $ifNull: ['$fullDocument.value.key', '$updateDescription.updatedFields.value.key'],
-                    },
-                },
-            });
+            assert.deepStrictEqual(pipeline[1], { $addFields: { key: objectKeyExpression } });
             assert.deepStrictEqual(pipeline[2].$set['fullDocument.value.location'], {
                 $cond: {
                     if: { $gte: ['$fullDocument.value.content-length', thresholdBytes] },
@@ -69,17 +63,10 @@ describe('WildcardPipelineFactory', () => {
             const wildcardPipelineFactoryNoStripping = new WildcardPipelineFactory(0);
 
             const buckets = ['bucket1', 'bucket2'];
-            const result = wildcardPipelineFactoryNoStripping.getPipeline(buckets);
-            const pipeline = JSON.parse(result);
+            const pipeline = wildcardPipelineFactoryNoStripping.getPipeline(buckets);
 
             assert.strictEqual(pipeline.length, 2);
-            assert.deepStrictEqual(pipeline[1], {
-                $addFields: {
-                    key: {
-                        $ifNull: ['$fullDocument.value.key', '$updateDescription.updatedFields.value.key'],
-                    },
-                },
-            });
+            assert.deepStrictEqual(pipeline[1], { $addFields: { key: objectKeyExpression } });
         });
     });
 
