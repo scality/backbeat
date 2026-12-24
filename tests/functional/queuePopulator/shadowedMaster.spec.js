@@ -48,7 +48,7 @@ class ObservedBucket {
      * @param {Object[]} [pipeline] - connector pipeline, the per-bucket one
      * without location stripping by default
      */
-    constructor(mongo, bucket, pipeline = JSON.parse(new MultipleBucketsPipelineFactory(0).getPipeline([bucket]))) {
+    constructor(mongo, bucket, pipeline = new MultipleBucketsPipelineFactory(0).getPipeline([bucket])) {
         this.bucket = bucket;
         this.entries = [];
         this._stream = new ListRecordStream(logger);
@@ -332,7 +332,7 @@ const version = (type = 'put', flags = {}) => ({
         it('delete of a current null version copied into a version key, with location stripping', async () => {
             // the hashed connector pipeline with location stripping, as deployed
             await bucket.close();
-            const pipeline = JSON.parse(new HashedPipelineFactory(1).getPipeline({ nbConnectors: 1, index: 0 }));
+            const pipeline = new HashedPipelineFactory(1).getPipeline({ nbConnectors: 1, index: 0 });
             bucket = new ObservedBucket(mongo, `${bucket.bucket}-stripped`, pipeline);
             await bucket.create();
             await bucket.drain();

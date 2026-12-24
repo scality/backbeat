@@ -192,10 +192,12 @@ describe('Connector', () => {
     });
 
     describe('updatePipeline', () => {
+        const examplePipeline = [{ $match: { 'ns.coll': { $in: ['bucket1'] } } }];
+
         it('should only update connector pipeline data if conditions are met', async () => {
             connector._state.bucketsGotModified = true;
             connector._state.isUpdating = false;
-            const pipelineStub = sinon.stub(connector, '_getPipeline').returns('example-pipeline');
+            const pipelineStub = sinon.stub(connector, '_getPipeline').returns(examplePipeline);
             const updateStub = sinon.stub(connector._kafkaConnect, 'updateConnectorConfig').resolves();
             const didUpdate = await connector.updatePipeline();
             assert.strictEqual(didUpdate, false);
@@ -207,18 +209,19 @@ describe('Connector', () => {
             connector._state.bucketsGotModified = true;
             connector._state.isUpdating = false;
             connector._isRunning = true;
-            const pipelineStub = sinon.stub(connector, '_getPipeline').returns('example-pipeline');
+            const pipelineStub = sinon.stub(connector, '_getPipeline').returns(examplePipeline);
             const updateStub = sinon.stub(connector._kafkaConnect, 'updateConnectorConfig').resolves();
             const didUpdate = await connector.updatePipeline(true);
             assert.strictEqual(didUpdate, true);
             assert(pipelineStub.calledOnceWith([]));
             assert(updateStub.calledOnceWith('example-connector', connector._config));
+            assert.strictEqual(connector._config.pipeline, JSON.stringify(examplePipeline));
         });
 
         it("should not update when buckets assigned to connector haven't changed", async () => {
             connector._state.bucketsGotModified = false;
             connector._state.isUpdating = false;
-            const pipelineStub = sinon.stub(connector, '_getPipeline').returns('example-pipeline');
+            const pipelineStub = sinon.stub(connector, '_getPipeline').returns(examplePipeline);
             const updateStub = sinon.stub(connector._kafkaConnect, 'updateConnectorConfig').resolves();
             const didUpdate = await connector.updatePipeline(true);
             assert.strictEqual(didUpdate, false);
@@ -229,7 +232,7 @@ describe('Connector', () => {
         it('should not update when connector is updating', async () => {
             connector._state.bucketsGotModified = true;
             connector._state.isUpdating = true;
-            const pipelineStub = sinon.stub(connector, '_getPipeline').returns('example-pipeline');
+            const pipelineStub = sinon.stub(connector, '_getPipeline').returns(examplePipeline);
             const updateStub = sinon.stub(connector._kafkaConnect, 'updateConnectorConfig').resolves();
             const didUpdate = await connector.updatePipeline(true);
             assert.strictEqual(didUpdate, false);
@@ -241,7 +244,7 @@ describe('Connector', () => {
             connector._state.bucketsGotModified = true;
             connector._state.isUpdating = false;
             connector._isRunning = false;
-            const pipelineStub = sinon.stub(connector, '_getPipeline').returns('example-pipeline');
+            const pipelineStub = sinon.stub(connector, '_getPipeline').returns(examplePipeline);
             const updateStub = sinon.stub(connector._kafkaConnect, 'updateConnectorConfig').resolves();
             const didUpdate = await connector.updatePipeline(true);
             assert.strictEqual(didUpdate, false);
@@ -255,7 +258,7 @@ describe('Connector', () => {
             connector._state.bucketsGotModified = true;
             connector._state.isUpdating = false;
             connector._isRunning = true;
-            sinon.stub(connector, '_getPipeline').returns('example-pipeline');
+            sinon.stub(connector, '_getPipeline').returns(examplePipeline);
             const updateStub = sinon.stub(connector._kafkaConnect, 'updateConnectorConfig').resolves();
             const didUpdate = await connector.updatePipeline(true, false);
             assert.strictEqual(didUpdate, true);
@@ -268,7 +271,7 @@ describe('Connector', () => {
             connector._state.bucketsGotModified = true;
             connector._state.isUpdating = false;
             connector._isRunning = true;
-            sinon.stub(connector, '_getPipeline').returns('example-pipeline');
+            sinon.stub(connector, '_getPipeline').returns(examplePipeline);
             const updateStub = sinon.stub(connector._kafkaConnect, 'updateConnectorConfig').resolves();
             const didUpdate = await connector.updatePipeline(true, false);
             assert.strictEqual(didUpdate, false);
@@ -281,7 +284,7 @@ describe('Connector', () => {
             connector._state.bucketsGotModified = true;
             connector._state.isUpdating = false;
             connector._isRunning = true;
-            sinon.stub(connector, '_getPipeline').returns('example-pipeline');
+            sinon.stub(connector, '_getPipeline').returns(examplePipeline);
             sinon.stub(connector._kafkaConnect, 'updateConnectorConfig').resolves();
             await connector.updatePipeline(true);
             assert.deepStrictEqual(connector._liveBuckets, new Set(['bucket1', 'bucket2']));
@@ -293,7 +296,7 @@ describe('Connector', () => {
             connector._state.bucketsGotModified = true;
             connector._state.isUpdating = false;
             connector._isRunning = true;
-            sinon.stub(connector, '_getPipeline').returns('example-pipeline');
+            sinon.stub(connector, '_getPipeline').returns(examplePipeline);
             sinon.stub(connector._kafkaConnect, 'updateConnectorConfig').rejects(errors.InternalError);
             await assert.rejects(() => connector.updatePipeline(true));
             assert.deepStrictEqual(connector._liveBuckets, new Set());

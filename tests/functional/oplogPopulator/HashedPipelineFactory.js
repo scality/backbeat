@@ -49,7 +49,7 @@ describe('HashedPipelineFactory', function () {
         const { operationTime } = await db.command({ ping: 1 });
         const factory = new HashedPipelineFactory(0);
         streams = [...Array(nbConnectors).keys()].map(index =>
-            db.watch(JSON.parse(factory.getPipeline({ nbConnectors, index })), { startAtOperationTime: operationTime }),
+            db.watch(factory.getPipeline({ nbConnectors, index }), { startAtOperationTime: operationTime }),
         );
     });
 

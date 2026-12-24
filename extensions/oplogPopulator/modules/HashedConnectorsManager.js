@@ -83,7 +83,12 @@ class HashedConnectorsManager {
         const pipelineFactory = new HashedPipelineFactory(config.locationStrippingBytesThreshold);
         this._connectorSpecs = [...Array(this._nbConnectors).keys()].map(index => {
             const pipeline = pipelineFactory.getPipeline({ nbConnectors: this._nbConnectors, index });
-            const name = this._nameGenerator.hashedName({ nbConnectors: this._nbConnectors, index, pipeline });
+            const serializedPipeline = JSON.stringify(pipeline);
+            const name = this._nameGenerator.hashedName({
+                nbConnectors: this._nbConnectors,
+                index,
+                pipeline: serializedPipeline,
+            });
             const connectorConfig = buildConnectorConfig({
                 name,
                 database: params.database,
@@ -91,7 +96,7 @@ class HashedConnectorsManager {
                 oplogTopic: config.topic,
                 heartbeatIntervalMs: config.heartbeatIntervalMs,
             });
-            return { index, name, config: { ...connectorConfig, pipeline } };
+            return { index, name, config: { ...connectorConfig, pipeline: serializedPipeline } };
         });
         this._connectorSpecsByName = new Map(this._connectorSpecs.map(spec => [spec.name, spec]));
     }

@@ -33,22 +33,21 @@ describe('MultipleBucketsPipelineFactory', () => {
     });
 
     describe('getPipeline', () => {
-        it('should return an empty array as string if no bucket', () => {
+        it('should return an empty array if no bucket', () => {
             const buckets = [];
             const result = multipleBucketsPipelineFactory.getPipeline(buckets);
-            assert.strictEqual(result, '[]');
+            assert.deepStrictEqual(result, []);
         });
 
-        it('should return an empty array as string if bucket list is null', () => {
+        it('should return an empty array if bucket list is null', () => {
             const buckets = null;
             const result = multipleBucketsPipelineFactory.getPipeline(buckets);
-            assert.strictEqual(result, '[]');
+            assert.deepStrictEqual(result, []);
         });
 
         it('should return the pipeline with buckets, key synthesis and location stripping', () => {
             const buckets = ['bucket1', 'bucket2'];
-            const result = multipleBucketsPipelineFactory.getPipeline(buckets);
-            const pipeline = JSON.parse(result);
+            const pipeline = multipleBucketsPipelineFactory.getPipeline(buckets);
 
             assert.strictEqual(pipeline.length, 3);
             assert.deepStrictEqual(pipeline[0], { $match: { 'ns.coll': { $in: ['bucket1', 'bucket2'] } } });
@@ -77,7 +76,7 @@ describe('MultipleBucketsPipelineFactory', () => {
 
         it('should return the pipeline with key synthesis when location stripping is disabled', () => {
             const factory = new MultipleBucketsPipelineFactory(0);
-            const pipeline = JSON.parse(factory.getPipeline(['bucket1']));
+            const pipeline = factory.getPipeline(['bucket1']);
             assert.strictEqual(pipeline.length, 2);
             assert.deepStrictEqual(pipeline[0], { $match: { 'ns.coll': { $in: ['bucket1'] } } });
             assert.deepStrictEqual(pipeline[1], {

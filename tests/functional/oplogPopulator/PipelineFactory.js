@@ -23,7 +23,7 @@ describe('PipelineFactory', function () {
         collection = db.collection(collectionName);
 
         const factory = new MultipleBucketsPipelineFactory(THRESHOLD);
-        const pipeline = JSON.parse(factory.getPipeline(['test-bucket']));
+        const pipeline = factory.getPipeline(['test-bucket']);
         addFieldsStage = pipeline[1];
         setStage = pipeline[2];
     });

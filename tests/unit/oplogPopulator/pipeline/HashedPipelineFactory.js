@@ -19,7 +19,7 @@ describe('HashedPipelineFactory', () => {
     });
 
     it('should keep the shared stages after the connector stage', () => {
-        const pipeline = JSON.parse(new HashedPipelineFactory(100).getPipeline({ nbConnectors: 1, index: 0 }));
+        const pipeline = new HashedPipelineFactory(100).getPipeline({ nbConnectors: 1, index: 0 });
         assert.strictEqual(pipeline.length, 3);
         assert(pipeline[1].$addFields);
         assert(pipeline[2].$set);
@@ -30,7 +30,7 @@ describe('HashedPipelineFactory', () => {
     });
 
     it('should be recognized and deleted by the per-bucket mode', () => {
-        const config = { pipeline: factory.getPipeline({ nbConnectors: 4, index: 1 }) };
+        const config = { pipeline: JSON.stringify(factory.getPipeline({ nbConnectors: 4, index: 1 })) };
         assert.strictEqual(new MultipleBucketsPipelineFactory(0).getOldConnectorBucketList(config), null);
     });
 });
