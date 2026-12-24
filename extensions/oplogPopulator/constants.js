@@ -71,6 +71,8 @@ const constants = {
             ],
         }),
         'producer.override.batch.size': 262144,
+        'key.converter': 'org.apache.kafka.connect.json.JsonConverter',
+        'key.converter.schemas.enable': false,
     },
 };
 
