@@ -12,9 +12,26 @@ describe('HashedPipelineFactory', () => {
             $match: {
                 'ns.coll': { $not: { $eq: null } },
                 'operationType': { $in: ['insert', 'update', 'replace'] },
-                '$or': [
-                    { 'fullDocument.value.key': { $exists: true } },
-                    { 'updateDescription.updatedFields.value': { $exists: true } },
+                '$and': [
+                    {
+                        $or: [
+                            { 'fullDocument.value.key': { $exists: true } },
+                            { 'updateDescription.updatedFields.value': { $exists: true } },
+                        ],
+                    },
+                    {
+                        $or: [
+                            { 'documentKey._id': { $regex: '\\x00' } },
+                            { 'fullDocument.value.isNull': true },
+                            { 'updateDescription.updatedFields.value.isNull': true },
+                            {
+                                $and: [
+                                    { 'fullDocument.value.versionId': { $in: [null, ''] } },
+                                    { 'updateDescription.updatedFields.value.versionId': { $in: [null, ''] } },
+                                ],
+                            },
+                        ],
+                    },
                 ],
                 '$expr': {
                     $and: [

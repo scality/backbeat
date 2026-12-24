@@ -1,4 +1,4 @@
-const { hashedOperationTypes } = require('../constants');
+const { hashedOperationTypes, versionKeyRegex } = require('../constants');
 const PipelineFactory = require('./PipelineFactory');
 
 /**
@@ -32,9 +32,28 @@ class HashedPipelineFactory extends PipelineFactory {
                 // keeps ns.coll so per-bucket mode, released versions included, recognizes this connector
                 'ns.coll': { $not: { $eq: null } },
                 'operationType': { $in: hashedOperationTypes },
-                '$or': [
-                    { 'fullDocument.value.key': { $exists: true } },
-                    { 'updateDescription.updatedFields.value': { $exists: true } },
+                '$and': [
+                    {
+                        $or: [
+                            { 'fullDocument.value.key': { $exists: true } },
+                            { 'updateDescription.updatedFields.value': { $exists: true } },
+                        ],
+                    },
+                    // drops the master copies of versions, skipped downstream
+                    {
+                        $or: [
+                            { 'documentKey._id': { $regex: versionKeyRegex } },
+                            { 'fullDocument.value.isNull': true },
+                            { 'updateDescription.updatedFields.value.isNull': true },
+                            // update events carry no fullDocument (no updateLookup): only updatedFields applies
+                            {
+                                $and: [
+                                    { 'fullDocument.value.versionId': { $in: [null, ''] } },
+                                    { 'updateDescription.updatedFields.value.versionId': { $in: [null, ''] } },
+                                ],
+                            },
+                        ],
+                    },
                 ],
                 '$expr': {
                     $and: [
