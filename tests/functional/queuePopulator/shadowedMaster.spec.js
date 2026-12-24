@@ -20,6 +20,7 @@ const ShadowedMasterFilter = require('../../../lib/queuePopulator/ShadowedMaster
 const ListRecordStream = require('../../../lib/queuePopulator/KafkaLogConsumer/ListRecordStream');
 const MultipleBucketsPipelineFactory = require('../../../extensions/oplogPopulator/pipeline/MultipleBucketsPipelineFactory');
 const HashedPipelineFactory = require('../../../extensions/oplogPopulator/pipeline/HashedPipelineFactory');
+const { versionKeyRegex } = require('../../../extensions/oplogPopulator/constants');
 
 const logger = new Logger('test:shadowedMaster');
 
@@ -174,7 +175,8 @@ const version = (type = 'put', flags = {}) => ({
 });
 
 // The connector pipelines the entries go through: the per-bucket one, and the
-// hashed one with location stripping, as deployed
+// hashed one with location stripping, as deployed, which drops the master
+// copies of versions that the extensions skip on their own
 const connectors = [
     {
         name: 'per-bucket connector',
@@ -184,7 +186,7 @@ const connectors = [
     {
         name: 'hashed connector',
         pipeline: () => JSON.parse(new HashedPipelineFactory(1).getPipeline({ nbConnectors: 1, index: 0 })),
-        masterCopy: [master()],
+        masterCopy: [],
     },
 ];
 
@@ -398,7 +400,7 @@ for (const { name, pipeline, masterCopy } of connectors) {
                 const repaired = await mongo
                     .db(DATABASE)
                     .collection(bucket.bucket)
-                    .findOne({ _id: { $not: { $regex: '\\x00' } } });
+                    .findOne({ _id: { $not: { $regex: versionKeyRegex } } });
                 assert.strictEqual(repaired.value.isPHD, undefined);
                 assert.strictEqual(VersionID.encode(repaired.value.versionId), previous);
             });

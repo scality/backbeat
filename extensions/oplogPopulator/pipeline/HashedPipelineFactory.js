@@ -1,4 +1,4 @@
-const { internalCollectionsRegex, hashedOperationTypes } = require('../constants');
+const { internalCollectionsRegex, hashedOperationTypes, versionKeyRegex } = require('../constants');
 const PipelineFactory = require('./PipelineFactory');
 
 /**
@@ -30,9 +30,28 @@ class HashedPipelineFactory extends PipelineFactory {
             $match: {
                 'ns.coll': { $not: { $regex: internalCollectionsRegex } },
                 'operationType': { $in: hashedOperationTypes },
-                '$or': [
-                    { 'fullDocument.value.key': { $exists: true } },
-                    { 'updateDescription.updatedFields.value': { $exists: true } },
+                '$and': [
+                    {
+                        $or: [
+                            { 'fullDocument.value.key': { $exists: true } },
+                            { 'updateDescription.updatedFields.value': { $exists: true } },
+                        ],
+                    },
+                    // drops the master copies of versions, skipped downstream
+                    {
+                        $or: [
+                            { 'documentKey._id': { $regex: versionKeyRegex } },
+                            { 'fullDocument.value.isNull': true },
+                            { 'updateDescription.updatedFields.value.isNull': true },
+                            // update events carry no fullDocument (no updateLookup): only updatedFields applies
+                            {
+                                $and: [
+                                    { 'fullDocument.value.versionId': { $in: [null, ''] } },
+                                    { 'updateDescription.updatedFields.value.versionId': { $in: [null, ''] } },
+                                ],
+                            },
+                        ],
+                    },
                 ],
                 // $mod keeps the sign of the (signed 64-bit) hash: connector k
                 // gets the remainders k and k - nbConnectors

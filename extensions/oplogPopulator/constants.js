@@ -1,4 +1,4 @@
-const { constants: arsenalConstants } = require('@scality/arsenal');
+const { constants: arsenalConstants, versioning } = require('@scality/arsenal');
 
 const constants = {
     bucketMetastore: '__metastore',
@@ -11,6 +11,8 @@ const constants = {
     wildCardForAllBuckets: '*',
     // MPU shadow buckets and internal collections (__metastore, ...)
     internalCollectionsRegex: `^(${arsenalConstants.mpuBucketPrefix}|__).*`,
+    // version keys hold the version id separator
+    versionKeyRegex: `\\x${Buffer.from(versioning.VersioningConstants.VersionId.Separator).toString('hex')}`,
     // operation types carrying object metadata, the only ones consumed
     // downstream (object deletions are updates setting the deleted flag)
     hashedOperationTypes: ['insert', 'update', 'replace'],
