@@ -1,6 +1,7 @@
 const assert = require('assert');
 const WildcardPipelineFactory = require('../../../../extensions/oplogPopulator/pipeline/WildcardPipelineFactory');
 const { constants } = require('@scality/arsenal');
+const locationStrippingStage = require('../../../utils/locationStrippingStage');
 
 describe('WildcardPipelineFactory', () => {
     const thresholdBytes = 100 * 1000000;
@@ -49,20 +50,7 @@ describe('WildcardPipelineFactory', () => {
                     },
                 },
             });
-            assert.deepStrictEqual(pipeline[2].$set['fullDocument.value.location'], {
-                $cond: {
-                    if: { $gte: ['$fullDocument.value.content-length', thresholdBytes] },
-                    then: '$$REMOVE',
-                    else: '$fullDocument.value.location',
-                },
-            });
-            assert.deepStrictEqual(pipeline[2].$set['updateDescription.updatedFields.value.location'], {
-                $cond: {
-                    if: { $gte: ['$updateDescription.updatedFields.value.content-length', thresholdBytes] },
-                    then: '$$REMOVE',
-                    else: '$updateDescription.updatedFields.value.location',
-                },
-            });
+            assert.deepStrictEqual(pipeline[2], locationStrippingStage(thresholdBytes));
         });
 
         it('should return the pipeline with key synthesis and no location stripping if disabled', () => {
