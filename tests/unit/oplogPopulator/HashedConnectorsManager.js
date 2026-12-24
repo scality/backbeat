@@ -670,6 +670,21 @@ describe('HashedConnectorsManager', () => {
             assert.strictEqual(updated['offset.partition.name'], 'partition-live');
         });
 
+        it('should drop the key schema in place, keeping the connector offset', async () => {
+            const manager = newManager(1);
+            const [spec] = manager._connectorSpecs;
+            const config = { ...spec.config, 'offset.partition.name': 'partition-live' };
+            delete config['key.converter'];
+            delete config['key.converter.schemas.enable'];
+            kafkaConnect.add(spec.name, { config });
+            await reconcile(manager);
+            assert.deepStrictEqual(kafkaConnect.callsOf('update'), [spec.name]);
+            const updated = kafkaConnect.connectors[spec.name].config;
+            assert.strictEqual(updated['key.converter'], 'org.apache.kafka.connect.json.JsonConverter');
+            assert.strictEqual(updated['key.converter.schemas.enable'], false);
+            assert.strictEqual(updated['offset.partition.name'], 'partition-live');
+        });
+
         it('should leave an edited pipeline alone', async () => {
             const manager = newManager(1);
             const [spec] = manager._connectorSpecs;
