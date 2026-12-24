@@ -14,12 +14,13 @@ const {
     DeleteObjectCommand,
 } = require('@aws-sdk/client-s3');
 
-const { isMasterKey } = require('@scality/arsenal').versioning;
+const { isMasterKey, VersionID } = require('@scality/arsenal').versioning;
 const LogReader = require('../../../lib/queuePopulator/LogReader');
 const ShadowedMasterFilter = require('../../../lib/queuePopulator/ShadowedMasterFilter');
 const ListRecordStream = require('../../../lib/queuePopulator/KafkaLogConsumer/ListRecordStream');
 const MultipleBucketsPipelineFactory = require('../../../extensions/oplogPopulator/pipeline/MultipleBucketsPipelineFactory');
 const HashedPipelineFactory = require('../../../extensions/oplogPopulator/pipeline/HashedPipelineFactory');
+const { versionKeyRegex } = require('../../../extensions/oplogPopulator/constants');
 
 const logger = new Logger('test:shadowedMaster');
 
@@ -34,6 +35,9 @@ const MONGO_URL = 'mongodb://127.0.0.1:27018/?replicaSet=rs0&directConnection=tr
 const DATABASE = 'metadata';
 // the change stream is deemed drained after this long without an event
 const QUIET_MS = 1500;
+// the master of a deleted current version is repaired 15s later
+// (ASYNC_REPAIR_TIMEOUT in arsenal), with some margin
+const MASTER_REPAIR_DELAY_MS = 20000;
 
 /**
  * Entries the populator extensions receive for one bucket, as the kafka log
@@ -45,10 +49,9 @@ class ObservedBucket {
     /**
      * @param {MongoClient} mongo - client
      * @param {string} bucket - bucket name
-     * @param {Object[]} [pipeline] - connector pipeline, the per-bucket one
-     * without location stripping by default
+     * @param {Object[]} pipeline - connector pipeline
      */
-    constructor(mongo, bucket, pipeline = JSON.parse(new MultipleBucketsPipelineFactory(0).getPipeline([bucket]))) {
+    constructor(mongo, bucket, pipeline) {
         this.bucket = bucket;
         this.entries = [];
         this._stream = new ListRecordStream(logger);
@@ -171,204 +174,236 @@ const version = (type = 'put', flags = {}) => ({
     ...flags,
 });
 
+// The connector pipelines the entries go through: the per-bucket one, and the
+// hashed one with location stripping, as deployed, which drops the master
+// copies of versions that the extensions skip on their own
+const connectors = [
+    {
+        name: 'per-bucket connector',
+        pipeline: bucket => JSON.parse(new MultipleBucketsPipelineFactory(0).getPipeline([bucket])),
+        masterCopy: [master()],
+    },
+    {
+        name: 'hashed connector',
+        pipeline: () => JSON.parse(new HashedPipelineFactory(1).getPipeline({ nbConnectors: 1, index: 0 })),
+        masterCopy: [],
+    },
+];
+
 // Every layout of a master and its version keys the MongoDB backend writes,
 // and the entries the extensions receive for it after the shadowed-master
 // filter. The layouts are those of
 // https://scality.atlassian.net/wiki/spaces/~88394258/pages/4305551381
-(process.env.PROFILE === 'mongo' ? describe : describe.skip)(
-    'Shadowed master filter on the MongoDB change stream',
-    function suite() {
-        this.timeout(60000);
+for (const { name, pipeline, masterCopy } of connectors) {
+    (process.env.PROFILE === 'mongo' ? describe : describe.skip)(
+        `Shadowed master filter on the MongoDB change stream, ${name}`,
+        function suite() {
+            this.timeout(60000);
 
-        let mongo;
-        let bucket;
-        let counter = 0;
+            let mongo;
+            let bucket;
+            let counter = 0;
 
-        before(async () => {
-            mongo = await MongoClient.connect(MONGO_URL);
-        });
+            before(async () => {
+                mongo = await MongoClient.connect(MONGO_URL);
+            });
 
-        after(async () => {
-            await mongo.close();
-        });
+            after(async () => {
+                await mongo.close();
+            });
 
-        beforeEach(async () => {
-            counter += 1;
-            bucket = new ObservedBucket(mongo, `shadowed-master-${Date.now()}-${counter}`);
-            await bucket.create();
-            await bucket.drain();
-        });
+            beforeEach(async () => {
+                counter += 1;
+                const bucketName = `shadowed-master-${Date.now()}-${counter}`;
+                bucket = new ObservedBucket(mongo, bucketName, pipeline(bucketName));
+                await bucket.create();
+                await bucket.drain();
+            });
 
-        afterEach(async () => {
-            await bucket.close();
-        });
+            afterEach(async () => {
+                await bucket.close();
+            });
 
-        it('put in a non-versioned bucket', async () => {
-            await bucket.put('obj');
-            assert.deepStrictEqual(await bucket.drain(), [master()]);
-        });
+            it('put in a non-versioned bucket', async () => {
+                await bucket.put('obj');
+                assert.deepStrictEqual(await bucket.drain(), [master()]);
+            });
 
-        it('delete in a non-versioned bucket', async () => {
-            await bucket.put('obj');
-            await bucket.drain();
-            await bucket.delete('obj');
-            assert.deepStrictEqual(await bucket.drain(), [master('delete')]);
-        });
+            it('delete in a non-versioned bucket', async () => {
+                await bucket.put('obj');
+                await bucket.drain();
+                await bucket.delete('obj');
+                assert.deepStrictEqual(await bucket.drain(), [master('delete')]);
+            });
 
-        it('metadata update of an object put before versioning was enabled', async () => {
-            await bucket.put('obj');
-            await bucket.setVersioning('Enabled');
-            await bucket.drain();
-            // the object still lives in its master key only, with no version id
-            await bucket.tag('obj', undefined, 'v1');
-            assert.deepStrictEqual(await bucket.drain(), [master()]);
-        });
+            it('metadata update of an object put before versioning was enabled', async () => {
+                await bucket.put('obj');
+                await bucket.setVersioning('Enabled');
+                await bucket.drain();
+                // the object still lives in its master key only, with no version id
+                await bucket.tag('obj', undefined, 'v1');
+                assert.deepStrictEqual(await bucket.drain(), [master()]);
+            });
 
-        it('put in a versioned bucket', async () => {
-            await bucket.setVersioning('Enabled');
-            await bucket.put('obj');
-            // the master is a copy of the version too, but the extensions skip
-            // it on their own: the filter only acts on null versions
-            assert.deepStrictEqual(await bucket.drain(), [version(), master()]);
-        });
+            it('put in a versioned bucket', async () => {
+                await bucket.setVersioning('Enabled');
+                await bucket.put('obj');
+                // the master is a copy of the version too, but the extensions skip
+                // it on their own: the filter only acts on null versions
+                assert.deepStrictEqual(await bucket.drain(), [version(), ...masterCopy]);
+            });
 
-        it('new version on top of another', async () => {
-            await bucket.setVersioning('Enabled');
-            await bucket.put('obj');
-            await bucket.drain();
-            await bucket.put('obj');
-            assert.deepStrictEqual(await bucket.drain(), [version(), master()]);
-        });
+            it('new version on top of another', async () => {
+                await bucket.setVersioning('Enabled');
+                await bucket.put('obj');
+                await bucket.drain();
+                await bucket.put('obj');
+                assert.deepStrictEqual(await bucket.drain(), [version(), ...masterCopy]);
+            });
 
-        it('delete marker in a versioned bucket', async () => {
-            await bucket.setVersioning('Enabled');
-            await bucket.put('obj');
-            await bucket.drain();
-            await bucket.delete('obj');
-            assert.deepStrictEqual(await bucket.drain(), [version('put', { isDeleteMarker: true })]);
-        });
+            it('metadata update of the current version', async () => {
+                await bucket.setVersioning('Enabled');
+                const current = await bucket.put('obj');
+                await bucket.drain();
+                await bucket.tag('obj', current, 'v1');
+                assert.deepStrictEqual(await bucket.drain(), [version(), ...masterCopy]);
+            });
 
-        it('put in a suspended bucket', async () => {
-            await bucket.setVersioning('Suspended');
-            await bucket.put('obj');
-            assert.deepStrictEqual(await bucket.drain(), [master('put', { isNull: true })]);
-        });
+            it('delete marker in a versioned bucket', async () => {
+                await bucket.setVersioning('Enabled');
+                await bucket.put('obj');
+                await bucket.drain();
+                await bucket.delete('obj');
+                assert.deepStrictEqual(await bucket.drain(), [version('put', { isDeleteMarker: true })]);
+            });
 
-        it('delete marker in a suspended bucket', async () => {
-            await bucket.setVersioning('Suspended');
-            await bucket.put('obj');
-            await bucket.drain();
-            await bucket.delete('obj');
-            // the null master is turned into a placeholder, deleted with the
-            // null version's metadata, then replaced by the delete marker
-            assert.deepStrictEqual(await bucket.drain(), [
-                master('delete', { isNull: true, isPHD: true }),
-                master('put', { isNull: true, isDeleteMarker: true }),
-            ]);
-        });
+            it('put in a suspended bucket', async () => {
+                await bucket.setVersioning('Suspended');
+                await bucket.put('obj');
+                assert.deepStrictEqual(await bucket.drain(), [master('put', { isNull: true })]);
+            });
 
-        it('metadata update of a non-current null version', async () => {
-            await bucket.setVersioning('Suspended');
-            await bucket.put('obj');
-            await bucket.setVersioning('Enabled');
-            await bucket.put('obj');
-            await bucket.drain();
-            await bucket.tag('obj', 'null', 'v1');
-            // the null version lives in a version key of its own, named after
-            // its internal version id: MongoDB does not use the null key (empty
-            // version id) S3C stores it under. Should ARSN-632 bring the null
-            // key to MongoDB, the entry would still be a version key
-            assert.deepStrictEqual(await bucket.drain(), [version('put', { isNull: true })]);
-            assert.deepStrictEqual(
-                bucket.drained.filter(e => e.key.endsWith('\x00')),
-                [],
-            );
-        });
+            it('delete marker in a suspended bucket', async () => {
+                await bucket.setVersioning('Suspended');
+                await bucket.put('obj');
+                await bucket.drain();
+                await bucket.delete('obj');
+                // the null master is turned into a placeholder, deleted with the
+                // null version's metadata, then replaced by the delete marker
+                assert.deepStrictEqual(await bucket.drain(), [
+                    master('delete', { isNull: true, isPHD: true }),
+                    master('put', { isNull: true, isDeleteMarker: true }),
+                ]);
+            });
 
-        it('delete of a non-current null version', async () => {
-            await bucket.setVersioning('Suspended');
-            await bucket.put('obj');
-            await bucket.setVersioning('Enabled');
-            await bucket.put('obj');
-            await bucket.drain();
-            await bucket.delete('obj', 'null');
-            // only its version key is touched, so GC must process it
-            assert.deepStrictEqual(await bucket.drain(), [version('delete', { isNull: true })]);
-        });
+            it('metadata update of a non-current null version', async () => {
+                await bucket.setVersioning('Suspended');
+                await bucket.put('obj');
+                await bucket.setVersioning('Enabled');
+                await bucket.put('obj');
+                await bucket.drain();
+                await bucket.tag('obj', 'null', 'v1');
+                // the null version lives in a version key of its own, named after
+                // its internal version id: MongoDB does not use the null key (empty
+                // version id) S3C stores it under. Should ARSN-632 bring the null
+                // key to MongoDB, the entry would still be a version key
+                assert.deepStrictEqual(await bucket.drain(), [version('put', { isNull: true })]);
+                assert.deepStrictEqual(
+                    bucket.drained.filter(e => e.key.endsWith('\x00')),
+                    [],
+                );
+            });
 
-        it('metadata update of a current null version', async () => {
-            await bucket.setVersioning('Suspended');
-            await bucket.put('obj');
-            await bucket.drain();
-            await bucket.tag('obj', 'null', 'v1');
-            // the master is copied into a version key, which is processed, and
-            // the master itself dropped
-            assert.deepStrictEqual(await bucket.drain(), [version('put', { isNull: true })]);
-        });
+            it('delete of a non-current null version', async () => {
+                await bucket.setVersioning('Suspended');
+                await bucket.put('obj');
+                await bucket.setVersioning('Enabled');
+                await bucket.put('obj');
+                await bucket.drain();
+                await bucket.delete('obj', 'null');
+                // only its version key is touched, so GC must process it
+                assert.deepStrictEqual(await bucket.drain(), [version('delete', { isNull: true })]);
+            });
 
-        it('identical metadata update of a current null version', async () => {
-            await bucket.setVersioning('Suspended');
-            await bucket.put('obj');
-            await bucket.tag('obj', 'null', 'v1');
-            await bucket.drain();
-            await bucket.tag('obj', 'null', 'v1');
-            // a no-op write emits no event, so the twin pair is the only way to
-            // see the same master value twice in a row
-            assert.deepStrictEqual(await bucket.drain(), []);
-        });
+            it('metadata update of a current null version', async () => {
+                await bucket.setVersioning('Suspended');
+                await bucket.put('obj');
+                await bucket.drain();
+                await bucket.tag('obj', 'null', 'v1');
+                // the master is copied into a version key, which is processed, and
+                // the master itself dropped
+                assert.deepStrictEqual(await bucket.drain(), [version('put', { isNull: true })]);
+            });
 
-        it('delete of a current null version copied into a version key', async () => {
-            await bucket.setVersioning('Suspended');
-            await bucket.put('obj');
-            await bucket.tag('obj', 'null', 'v1');
-            await bucket.drain();
-            await bucket.delete('obj', 'null');
-            // the version key is deleted with the null version's metadata, then
-            // the master, turned into a placeholder with a version id of its own
-            // and dropped as the placeholder of the null version just deleted
-            assert.deepStrictEqual(await bucket.drain(), [version('delete', { isNull: true })]);
-        });
+            it('identical metadata update of a current null version', async () => {
+                await bucket.setVersioning('Suspended');
+                await bucket.put('obj');
+                await bucket.tag('obj', 'null', 'v1');
+                await bucket.drain();
+                await bucket.tag('obj', 'null', 'v1');
+                // a no-op write emits no event, so the twin pair is the only way to
+                // see the same master value twice in a row
+                assert.deepStrictEqual(await bucket.drain(), []);
+            });
 
-        it('delete of a current null version copied into a version key, with location stripping', async () => {
-            // the hashed connector pipeline with location stripping, as deployed
-            await bucket.close();
-            const pipeline = JSON.parse(new HashedPipelineFactory(1).getPipeline({ nbConnectors: 1, index: 0 }));
-            bucket = new ObservedBucket(mongo, `${bucket.bucket}-stripped`, pipeline);
-            await bucket.create();
-            await bucket.drain();
-            await bucket.setVersioning('Suspended');
-            await bucket.put('obj');
-            await bucket.tag('obj', 'null', 'v1');
-            await bucket.drain();
-            await bucket.delete('obj', 'null');
-            // the placeholder update only sets single fields, without object
-            // metadata: the connector stage drops it before the stripping
-            // stage could turn it into an empty put
-            assert.deepStrictEqual(await bucket.drain(), [version('delete', { isNull: true })]);
-        });
+            it('delete of a current null version copied into a version key', async () => {
+                await bucket.setVersioning('Suspended');
+                await bucket.put('obj');
+                await bucket.tag('obj', 'null', 'v1');
+                await bucket.drain();
+                await bucket.delete('obj', 'null');
+                // the version key is deleted with the null version's metadata, then
+                // the master, turned into a placeholder with a version id of its own
+                // and dropped as the placeholder of the null version just deleted.
+                // The placeholder update only sets single fields, without object
+                // metadata: the hashed connector stage drops it before the
+                // stripping stage could turn it into an empty put
+                assert.deepStrictEqual(await bucket.drain(), [version('delete', { isNull: true })]);
+            });
 
-        it('delete of a non-current null version then of the current version', async () => {
-            await bucket.setVersioning('Suspended');
-            await bucket.put('obj');
-            await bucket.setVersioning('Enabled');
-            const current = await bucket.put('obj');
-            await bucket.drain();
-            await bucket.delete('obj', 'null');
-            await bucket.delete('obj', current);
-            // the placeholder left by the last version is that of the current
-            // version, not of the null version deleted just before
-            assert.deepStrictEqual(await bucket.drain(), [version('delete', { isNull: true }), version('delete')]);
-        });
+            it('delete of a non-current null version then of the current version', async () => {
+                await bucket.setVersioning('Suspended');
+                await bucket.put('obj');
+                await bucket.setVersioning('Enabled');
+                const current = await bucket.put('obj');
+                await bucket.drain();
+                await bucket.delete('obj', 'null');
+                await bucket.delete('obj', current);
+                // the placeholder left by the last version is that of the current
+                // version, not of the null version deleted just before
+                assert.deepStrictEqual(await bucket.drain(), [version('delete', { isNull: true }), version('delete')]);
+            });
 
-        it('delete of the current version with older versions', async () => {
-            await bucket.setVersioning('Enabled');
-            await bucket.put('obj');
-            const current = await bucket.put('obj');
-            await bucket.drain();
-            await bucket.delete('obj', current);
-            // the placeholder set on the master carries no value and yields no
-            // entry; the later repair rewrites the master as a shadowed one
-            assert.deepStrictEqual(await bucket.drain(), [version('delete')]);
-        });
-    },
-);
+            it('delete of a non-current version', async () => {
+                await bucket.setVersioning('Enabled');
+                const previous = await bucket.put('obj');
+                await bucket.put('obj');
+                await bucket.drain();
+                await bucket.delete('obj', previous);
+                assert.deepStrictEqual(await bucket.drain(), [version('delete')]);
+            });
+
+            it('delete of the current version with older versions', async function test() {
+                this.timeout(MASTER_REPAIR_DELAY_MS + 60000);
+                await bucket.setVersioning('Enabled');
+                const previous = await bucket.put('obj');
+                const current = await bucket.put('obj');
+                await bucket.drain();
+                await bucket.delete('obj', current);
+                // the placeholder set on the master carries no value and yields no
+                // entry
+                assert.deepStrictEqual(await bucket.drain(), [version('delete')]);
+                // the later repair rewrites the master as a copy of the previous
+                // version
+                await new Promise(resolve => setTimeout(resolve, MASTER_REPAIR_DELAY_MS));
+                assert.deepStrictEqual(await bucket.drain(), masterCopy);
+                const repaired = await mongo
+                    .db(DATABASE)
+                    .collection(bucket.bucket)
+                    .findOne({ _id: { $not: { $regex: versionKeyRegex } } });
+                assert.strictEqual(repaired.value.isPHD, undefined);
+                assert.strictEqual(VersionID.encode(repaired.value.versionId), previous);
+            });
+        },
+    );
+}
