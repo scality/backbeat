@@ -1,6 +1,7 @@
 'use strict';
 
 const async = require('async');
+const { callbackify } = require('util');
 
 const Logger = require('werelogs').Logger;
 const errors = require('@scality/arsenal').errors;
@@ -249,8 +250,20 @@ class MongoQueueProcessor {
                     return next();
                 },
             ],
-            done,
+            // once the consumer is closed, to flush what the entries still in
+            // flight have published
+            err => this._closeGcProducer(gcErr => done(err || gcErr)),
         );
+    }
+
+    _closeGcProducer(cb) {
+        if (!this._gcProducer) {
+            return cb();
+        }
+        this.logger.debug('closing garbage collector producer', {
+            method: 'MongoQueueProcessor.stop',
+        });
+        return callbackify(() => this._gcProducer.close())(cb);
     }
 
     /**

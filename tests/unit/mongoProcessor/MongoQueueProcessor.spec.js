@@ -338,6 +338,24 @@ describe('MongoQueueProcessor.start', () => {
     });
 });
 
+describe('MongoQueueProcessor.stop', () => {
+    it('closes the garbage collector producer once the consumer is closed', done => {
+        const proc = _makeProcessor([]);
+        proc.logger = { debug: () => {} };
+        const consumerClose = sinon.stub().yieldsAsync();
+        proc._consumer = { close: consumerClose };
+        proc._mProducer = { close: sinon.stub().yieldsAsync() };
+        const gcClose = sinon.stub().callsFake(async () => sinon.assert.calledOnce(consumerClose));
+        proc._gcProducer = { close: gcClose };
+
+        proc.stop(err => {
+            assert.ifError(err);
+            sinon.assert.calledOnce(gcClose);
+            done();
+        });
+    });
+});
+
 describe('MongoQueueProcessor._reclaimObjectData', () => {
     it('skips reclaiming when there is no garbage collector producer', () => {
         const proc = _makeProcessor([]);

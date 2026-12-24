@@ -38,6 +38,26 @@ class KafkaProducerMock {
     }
 }
 
+describe('garbage collector producer close', () => {
+    it('flushes and closes the producer', async () => {
+        const gcProducer = new GarbageCollectorProducer();
+        let closed = false;
+        gcProducer._producer = {
+            close: cb => {
+                closed = true;
+                process.nextTick(cb);
+            },
+        };
+
+        await gcProducer.close();
+        assert.ok(closed);
+    });
+
+    it('does nothing when the producer is not set up', async () => {
+        await new GarbageCollectorProducer().close();
+    });
+});
+
 describe('garbage collector producer', () => {
     let gcProducer;
     const kafkaProducerMock = new KafkaProducerMock();
