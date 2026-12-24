@@ -1,5 +1,6 @@
 const assert = require('assert');
 const WildcardPipelineFactory = require('../../../../extensions/oplogPopulator/pipeline/WildcardPipelineFactory');
+const MultipleBucketsPipelineFactory = require('../../../../extensions/oplogPopulator/pipeline/MultipleBucketsPipelineFactory');
 const { objectKeyExpression } = require('../../../../extensions/oplogPopulator/pipeline/PipelineFactory');
 const { constants } = require('@scality/arsenal');
 
@@ -40,7 +41,15 @@ describe('WildcardPipelineFactory', () => {
 
             assert.strictEqual(pipeline.length, 3);
             assert.deepStrictEqual(pipeline[0], {
-                $match: { 'ns.coll': { $not: { $regex: '^(mpuShadowBucket|__).*' } } },
+                $match: {
+                    'ns.coll': { $not: { $eq: null } },
+                    '$expr': {
+                        $and: [
+                            { $ne: [{ $indexOfBytes: ['$ns.coll', 'mpuShadowBucket', 0, 15] }, 0] },
+                            { $ne: [{ $indexOfBytes: ['$ns.coll', '__', 0, 2] }, 0] },
+                        ],
+                    },
+                },
             });
             assert.deepStrictEqual(pipeline[1], { $addFields: { key: objectKeyExpression } });
             assert.deepStrictEqual(pipeline[2].$set['fullDocument.value.location'], {
@@ -85,6 +94,12 @@ describe('WildcardPipelineFactory', () => {
             };
             const result = wildcardPipelineFactory.getOldConnectorBucketList(config);
             assert.deepStrictEqual(result, null);
+        });
+
+        it('should recognize its own pipeline as a wildcard', () => {
+            const config = { pipeline: JSON.stringify(wildcardPipelineFactory.getPipeline()) };
+            assert.deepStrictEqual(wildcardPipelineFactory.getOldConnectorBucketList(config), ['*']);
+            assert.strictEqual(new MultipleBucketsPipelineFactory(0).getOldConnectorBucketList(config), null);
         });
 
         it('should return the list of buckets if the list is valid against the pipeline factory', async () => {

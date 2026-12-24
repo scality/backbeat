@@ -1,4 +1,4 @@
-const { wildCardForAllBuckets, internalCollectionsRegex } = require('../constants');
+const { wildCardForAllBuckets } = require('../constants');
 const PipelineFactory = require('./PipelineFactory');
 
 /**
@@ -40,11 +40,9 @@ class WildcardPipelineFactory extends PipelineFactory {
     getPipelineStage(buckets) {
         return {
             $match: {
-                'ns.coll': {
-                    $not: {
-                        $regex: internalCollectionsRegex,
-                    },
-                },
+                // keeps ns.coll so per-bucket mode, released versions included, recognizes this connector
+                'ns.coll': { $not: { $eq: null } },
+                '$expr': { $and: PipelineFactory.userCollectionExpressions },
             },
         };
     }

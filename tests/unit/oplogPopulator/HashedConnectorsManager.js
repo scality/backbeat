@@ -245,7 +245,7 @@ describe('HashedConnectorsManager', () => {
             assert.deepStrictEqual(startOf(name), now);
             assert.match(config['offset.partition.name'], /^partition-/);
             assert.strictEqual(config['connection.uri'], 'mongodb://localhost:27017');
-            assert.deepStrictEqual(JSON.parse(config.pipeline)[0].$match.$expr.$in[1], [k, k - 2]);
+            assert.deepStrictEqual(JSON.parse(config.pipeline)[0].$match.$expr.$and.at(-1).$in[1], [k, k - 2]);
         });
         assert.strictEqual(Date.now(), 0);
     });
