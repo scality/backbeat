@@ -685,6 +685,22 @@ describe('HashedConnectorsManager', () => {
             assert.strictEqual(updated['offset.partition.name'], 'partition-live');
         });
 
+        it('should set the constant topic mapper in place, keeping the connector offset', async () => {
+            const manager = newManager(1);
+            const [spec] = manager._connectorSpecs;
+            const config = { ...spec.config, 'offset.partition.name': 'partition-live' };
+            delete config['topic.mapper'];
+            kafkaConnect.add(spec.name, { config });
+            await reconcile(manager);
+            assert.deepStrictEqual(kafkaConnect.callsOf('update'), [spec.name]);
+            const updated = kafkaConnect.connectors[spec.name].config;
+            assert.strictEqual(
+                updated['topic.mapper'],
+                'com.mongodb.kafka.connect.source.topic.mapping.ConstantTopicMapper',
+            );
+            assert.strictEqual(updated['offset.partition.name'], 'partition-live');
+        });
+
         it('should leave an edited pipeline alone', async () => {
             const manager = newManager(1);
             const [spec] = manager._connectorSpecs;
