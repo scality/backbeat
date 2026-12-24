@@ -1437,6 +1437,7 @@ describe('MongoQueueProcessor in dr mode', function drMode() {
                 });
                 assert.strictEqual(gcEntry.getAttribute('serviceName'), 'md-ingestion');
                 assert.strictEqual(gcEntry.getContextAttribute('versionId'), encode(VERSION_ID));
+                assert.strictEqual(gcEntry.getContextAttribute('ruleType'), 'pullReplication');
                 done();
             });
         });

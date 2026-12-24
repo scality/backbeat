@@ -90,7 +90,11 @@ class MongoQueueProcessor {
         this._consumer = null;
         this._bootstrapList = null;
         this.logger = new Logger('Backbeat:Ingestion:MongoProcessor');
-        this._policy = new metadataPolicies[mongoProcessorConfig.mode ?? defaultMode]();
+        const mode = mongoProcessorConfig.mode ?? defaultMode;
+        this._policy = new metadataPolicies[mode]();
+        // metrics label of the work handed to other services, as pull
+        // replication labels its own
+        this._origin = mode === 'dr' ? 'pullReplication' : 'ingestion';
         // the client tells the versions whose data is not on this site yet
         // from the locations, and never makes them master
         this._mongoClient = new MongoClient({
@@ -468,8 +472,8 @@ class MongoQueueProcessor {
         // The old metadata is gone; address the data by location, not by the current object.
         const gcEntry = ActionQueueEntry.create('deleteData')
             .addContext({
-                origin: 'mongoProcessor',
-                ruleType: 'transition',
+                origin: this._origin,
+                ruleType: this._origin,
                 reqId: log.getSerializedUids(),
                 bucketName: bucket,
                 objectKey,
