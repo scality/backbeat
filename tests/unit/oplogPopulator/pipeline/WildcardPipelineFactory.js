@@ -35,8 +35,7 @@ describe('WildcardPipelineFactory', () => {
     describe('getPipeline', () => {
         it('should return the pipeline with buckets, key synthesis and location stripping', () => {
             const buckets = ['bucket1', 'bucket2'];
-            const result = wildcardPipelineFactory.getPipeline(buckets);
-            const pipeline = JSON.parse(result);
+            const pipeline = wildcardPipelineFactory.getPipeline(buckets);
 
             assert.strictEqual(pipeline.length, 3);
             assert.deepStrictEqual(pipeline[0], {
@@ -69,8 +68,7 @@ describe('WildcardPipelineFactory', () => {
             const wildcardPipelineFactoryNoStripping = new WildcardPipelineFactory(0);
 
             const buckets = ['bucket1', 'bucket2'];
-            const result = wildcardPipelineFactoryNoStripping.getPipeline(buckets);
-            const pipeline = JSON.parse(result);
+            const pipeline = wildcardPipelineFactoryNoStripping.getPipeline(buckets);
 
             assert.strictEqual(pipeline.length, 2);
             assert.deepStrictEqual(pipeline[1], {

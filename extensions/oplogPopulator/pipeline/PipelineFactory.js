@@ -61,12 +61,12 @@ class PipelineFactory {
      * Makes new connector pipeline that includes
      * buckets assigned to this connector.
      * @param {string[] | undefined} buckets buckets assigned to this connector
-     * @returns {string} new connector pipeline
+     * @returns {object[]} new connector pipeline
      */
     getPipeline(buckets) {
         const stage = this.getPipelineStage(buckets);
         if (!stage) {
-            return JSON.stringify([]);
+            return [];
         }
         const pipeline = [
             stage,
@@ -108,7 +108,7 @@ class PipelineFactory {
                 },
             });
         }
-        return JSON.stringify(pipeline);
+        return pipeline;
     }
 
     /**

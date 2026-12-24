@@ -338,7 +338,7 @@ class Connector extends EventEmitter {
         if (!this._state.bucketsGotModified || this._state.isUpdating) {
             return false;
         }
-        this._config.pipeline = this._getPipeline([...this._buckets]);
+        this._config.pipeline = JSON.stringify(this._getPipeline([...this._buckets]));
         try {
             if (doUpdate && this._isRunning) {
                 if (!updateSupported) {
