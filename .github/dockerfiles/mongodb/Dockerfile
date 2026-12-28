@@ -1,4 +1,4 @@
-FROM mongo:8.0.38
+FROM mongo:9.0.9
 
 # Set up directories and permissions
 RUN mkdir -p /data/db /data/configdb && chown -R mongodb:mongodb /data/db /data/configdb
