@@ -109,7 +109,7 @@ describe('MongoQueueProcessor in dr mode against mongodb', function drMongo() {
 
     function replicateDelete(versionId) {
         return promisify(mqp.processKafkaEntry.bind(mqp))({
-            value: JSON.stringify({ type: 'del', bucket, key: `${KEY}${VID_SEP}${versionId}` }),
+            value: JSON.stringify({ type: 'del', bucket, key: versionId ? `${KEY}${VID_SEP}${versionId}` : KEY }),
         });
     }
 
@@ -176,6 +176,48 @@ describe('MongoQueueProcessor in dr mode against mongodb', function drMongo() {
             assert.deepStrictEqual(await getObject(versionId), written);
         }),
     );
+
+    describe('the deletion of a null version written while versioning was suspended', () => {
+        let nullVersionId;
+
+        beforeEach(() => {
+            nullVersionId = VersionID.generateVersionId('', REPLICATION_GROUP_ID);
+        });
+
+        it('should delete its version document when the entry only names the master', async () => {
+            await replicate(KEY, coldObject(nullVersionId, { isNull: true }));
+            await replicateDelete();
+
+            await assert.rejects(getObject(), err => err.is.NoSuchKey);
+            await assert.rejects(getObject(nullVersionId), err => err.is.NoSuchKey);
+        });
+
+        it('should accept an entry for its version, then one for the master', async () => {
+            await replicate(KEY, coldObject(nullVersionId, { isNull: true }));
+            await replicateDelete(nullVersionId);
+            await replicateDelete();
+
+            await assert.rejects(getObject(), err => err.is.NoSuchKey);
+        });
+
+        it('should keep the older versions', async () => {
+            const versionId = VersionID.generateVersionId('', REPLICATION_GROUP_ID);
+            const deleteMarkerVersionId = VersionID.generateVersionId('', REPLICATION_GROUP_ID);
+            nullVersionId = VersionID.generateVersionId('', REPLICATION_GROUP_ID);
+
+            await replicate(`${KEY}${VID_SEP}${versionId}`, coldObject(versionId));
+            await replicate(
+                `${KEY}${VID_SEP}${deleteMarkerVersionId}`,
+                coldObject(deleteMarkerVersionId, { isDeleteMarker: true }),
+            );
+            await replicate(KEY, coldObject(nullVersionId, { isNull: true }));
+            await replicateDelete();
+
+            await assert.rejects(getObject(nullVersionId), err => err.is.NoSuchKey);
+            assert.strictEqual((await getObject()).versionId, deleteMarkerVersionId);
+            assert.strictEqual((await getObject(versionId)).versionId, versionId);
+        });
+    });
 
     describe('a version whose data is not pulled yet', () => {
         it('should not be visible as the object', async () => {

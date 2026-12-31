@@ -32,10 +32,11 @@ class MetadataPolicy {
      *
      * This method must be implemented by subclasses of MetadataPolicy
      * @param {ObjectQueueEntry|DeleteOpQueueEntry} entry - queue entry object
+     * @param {Object} [objMD] - metadata fetched from mongo, once known
      * @return {string|undefined} version id, or undefined for the master
      */
     // eslint-disable-next-line no-unused-vars
-    targetVersionId(entry) {
+    targetVersionId(entry, objMD) {
         assert(false, 'sub-classes of MetadataPolicy must implement the targetVersionId() method');
     }
 
