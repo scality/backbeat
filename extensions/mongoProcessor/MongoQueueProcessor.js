@@ -345,8 +345,10 @@ class MongoQueueProcessor {
                     // deletion of both the version and the master keys in the case where no other
                     // version is available, or deleting the version and updating the master key
                     // otherwise.
-                    if (versionId) {
-                        options.versionId = versionId;
+                    const deletedVersionId = this._policy.targetVersionId(sourceEntry, zenkoObjMd);
+                    if (deletedVersionId) {
+                        options.versionId = deletedVersionId;
+                        log.addDefaultFields({ deletedVersionId });
                     }
 
                     // If the bucket has notification configuration and the object is not archived, we

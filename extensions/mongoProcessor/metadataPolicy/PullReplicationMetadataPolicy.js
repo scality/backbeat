@@ -17,9 +17,12 @@ class PullReplicationMetadataPolicy extends MetadataPolicy {
         return false;
     }
 
-    targetVersionId(entry) {
+    targetVersionId(entry, objMD) {
         if (entry instanceof DeleteOpQueueEntry) {
-            return extractVersionId(entry.getObjectVersionedKey());
+            const versionId = extractVersionId(entry.getObjectVersionedKey());
+            // a null master may have a version document here and none on the source, whose
+            // delete then only names the master
+            return versionId || (objMD?.isNull ? objMD.versionId : undefined);
         }
 
         // the internal version id: getVersionId() names a null version
